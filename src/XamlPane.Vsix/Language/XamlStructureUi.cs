@@ -260,8 +260,10 @@ namespace XamlPane.Language
                 _dragStart = e.GetPosition(null);
                 // The item under the mouse: it is not the selected one yet when the drag starts with this press.
                 _dragItem = null;
+                // Only a press on an item starts a drag: not one on the scroll bar (dragging its thumb scrolls).
                 for (var d = e.OriginalSource as DependencyObject; d != null && !ReferenceEquals(d, _list); d = VisualTreeHelper.GetParent(d))
                 {
+                    if (d is System.Windows.Controls.Primitives.ScrollBar) break;
                     if (d is ListBoxItem pressed)
                     {
                         _dragItem = pressed.Tag as ToolboxItem;
@@ -356,8 +358,9 @@ namespace XamlPane.Language
             if (Math.Abs(position.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance
                 && Math.Abs(position.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
                 return;
-            var item = _dragItem ?? Selected;
+            var item = _dragItem;
             if (item == null) return;
+            _dragItem = null;
             // The editor accepts dropped text. Project controls need their namespace prefix: double-click handles that.
             // ... and the preview accepts the control itself: it goes into the panel under the mouse.
             var data = new DataObject(DataFormats.UnicodeText, "<" + item.Name + " />");
