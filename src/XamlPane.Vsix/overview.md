@@ -22,13 +22,13 @@ connected over a named pipe, no TCP), so what you see is what the framework rend
 - **Quick info** with pictures (Grid cells, Margin/Padding/CornerRadius, path data, images) and **go to definition**.
 - **Diagnostics** with quick fixes, and **refactorings**: extract shared properties into a style, move a brush or a
   DataTemplate to the resources, remove redundant values across a document.
-- Document outline, breadcrumbs, style indicators, colour swatches, XAML colour schemes, snippets, item templates and
-  project templates.
+- Document outline, breadcrumbs, style indicators, colour swatches, XAML colour schemes, snippets and item templates.
 
 ## Getting started
 
 1. Install the .NET SDK 8 or later.
-2. Build your Avalonia application once.
+2. Build your Avalonia application once. XamlPane does not create projects: create one with the official templates
+   (`dotnet new install Avalonia.Templates`) and open it.
 3. Open an `.axaml` file: the preview appears next to it.
 
 Options are in **Tools > Options > XamlPane**. Developed and tested with Avalonia 12.2 on Windows.

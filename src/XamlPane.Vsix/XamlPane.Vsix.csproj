@@ -37,8 +37,7 @@
   <ItemGroup>
     <ProjectReference Include="..\XamlPane.Previewer\XamlPane.Previewer.csproj" />
     <ProjectReference Include="..\XamlPane.LanguageService\XamlPane.LanguageService.csproj" />
-    <!-- The dotnet new template pack and the preview host are shipped with the extension, not referenced. -->
-    <ProjectReference Include="..\..\templates\XamlPane.Templates.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
+    <!-- The preview host is shipped with the extension, not referenced. -->
     <ProjectReference Include="..\XamlPane.PreviewHost\XamlPane.PreviewHost.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
     <ProjectReference Include="..\XamlPane.PreviewHost.V11\XamlPane.PreviewHost.V11.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
     <ProjectReference Include="..\XamlPane.PreviewHost.V11.X86\XamlPane.PreviewHost.V11.X86.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
@@ -54,8 +53,6 @@
     <Content Include="Templates\Snippets\CSharp\*.snippet" IncludeInVSIX="true" VSIXSubPath="Snippets\CSharp" />
     <Content Include="Templates\Snippets\Xaml\*.snippet" IncludeInVSIX="true" VSIXSubPath="Snippets\Xaml" />
     <Content Include="Templates\Snippets.pkgdef" IncludeInVSIX="true" VSIXSubPath="." />
-    <!-- The `dotnet new` template pack (templates\): Visual Studio lists it in New Project through the TemplateEngine key in the pkgdef. -->
-    <Content Include="..\..\templates\bin\$(Configuration)\XamlPane.Templates.1.0.0.nupkg" Link="ProjectTemplatePack\XamlPane.Templates.1.0.0.nupkg" IncludeInVSIX="true" VSIXSubPath="ProjectTemplatePack" />
   </ItemGroup>
 
   <ItemGroup>

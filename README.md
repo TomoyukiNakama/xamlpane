@@ -31,8 +31,10 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 - **Diagnostics** (XP001…XP020) with quick fixes, and **refactorings**: extract shared properties into a style,
   move a brush or DataTemplate to the resources, remove redundant values across a document.
 - Document outline, breadcrumbs, toolbox, style indicators, colour swatches, colour schemes for XAML.
-- Snippets, item templates (Window, UserControl, TemplatedControl, Styles, ResourceDictionary, converters) and
-  `dotnet new` project templates.
+- Snippets and item templates (Window, UserControl, TemplatedControl, Styles, ResourceDictionary, converters).
+
+XamlPane previews and edits XAML; it does not create projects. Create your application with the official templates
+(`dotnet new install Avalonia.Templates`) and open it in XamlPane.
 
 ## Screenshots
 
@@ -89,7 +91,6 @@ Then open an `.axaml` file of a built Avalonia application. In VS Code, run `Xam
 | `src/XamlPane.Server` | Language server (LSP over stdio) with the preview protocol |
 | `src/XamlPane.Vsix` | Visual Studio extension |
 | `vscode` | VS Code extension |
-| `templates` | `dotnet new` project templates |
 | `docs/ENTERPRISE.md` | Notes for locked-down machines (Japanese) |
 
 ## License
@@ -118,7 +119,9 @@ Avalonia® アプリケーション向けの非公式な XAML プレビューア
 - **確認している環境**: Windows。言語サーバーと VS Code 拡張は Linux でも確認しています。macOS は未確認です。
 - **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（Ctrl+クリック）、プレビュー上での配置・移動・
   サイズ変更、補完、診断とクイックフィックス、リファクタリング、アウトライン、ツールボックス、配色スキーム、
-  スニペット、テンプレート。
+  スニペット、項目テンプレート。
+- **プロジェクトの作成**: XamlPane はプロジェクトテンプレートを持ちません。プロジェクトは公式テンプレート
+  （`dotnet new install Avalonia.Templates`）で作成し、XamlPane で開いてください。
 - 画面の例は上の [Screenshots](#screenshots) を参照してください（Visual Studio 2026）。
 - 管理された PC（AppLocker など）で使う場合は [docs/ENTERPRISE.md](docs/ENTERPRISE.md) を参照してください。
 

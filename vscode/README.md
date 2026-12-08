@@ -16,6 +16,9 @@ behind a language server.
 3. Run **XamlPane: Show Preview** (or use the button in the editor title bar). The application is built the first
    time if it has not been built yet.
 
+XamlPane previews and edits XAML; it does not create projects. Create your application with the official templates
+(`dotnet new install Avalonia.Templates`) and open its folder in VS Code.
+
 Developed and tested with Avalonia 12.2 on Windows and Linux; macOS has not been tested.
 
 ## Features

@@ -5,7 +5,3 @@
 ; The XAML snippets (grid, rowdefs, coldefs, setter, style, datatemplate, designdata): .axaml files use the XML editor.
 [$RootKey$\Languages\CodeExpansions\XML\Paths]
 "XamlPane"="$PackageFolder$\Snippets\Xaml"
-
-; The project templates: a `dotnet new` template pack that Visual Studio shows in the New Project dialog.
-[$RootKey$\TemplateEngine\Templates\XamlPane.Templates\1.0.0]
-"InstalledPath"="$PackageFolder$\ProjectTemplatePack"
