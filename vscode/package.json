@@ -2,7 +2,7 @@
   "name": "xamlpane",
   "displayName": "XamlPane",
   "description": "Unofficial live XAML previewer and editing tools for Avalonia® apps: preview rendered by your application, Ctrl+Click to the markup, move and resize in the preview, completion, diagnostics, refactorings. Not affiliated with AvaloniaUI OÜ. Avalonia is a registered trademark of AvaloniaUI OÜ.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "tomoyukinakama",
   "icon": "images/icon.png",
   "preview": true,
