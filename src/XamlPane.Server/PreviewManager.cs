@@ -16,7 +16,10 @@ namespace XamlPane.Server;
 /// → <c>{edit, message, newOffset, kind}</c> or <c>{error}</c> (the element whose start tag is at line/character, as
 /// "pick" returned it, dragged in the preview: see XamlLanguageService.CreateMove / CreateResize),
 /// <c>build {uri}</c> (builds the host application; the preview restarts when its output changes) and
-/// <c>pick {uri, x, y}</c> → <c>{line, character, type, x, y, width, height}</c>.
+/// <c>pick {uri, x, y}</c> → <c>{line, character, endLine?, endCharacter?, type, x, y, width, height}</c> (end: after the
+/// whole element, not for the root) and
+/// <c>locate {uri, line, character}</c> → <c>{name, rects: [{x, y, width, height}]}</c>, <c>{stale: true}</c> (the
+/// preview does not show this text yet) or <c>{}</c> (where the element at that position is shown in the preview).
 /// Notifications (server → client): <c>avalonia/preview/status {uri, status, host?, message?, line?, character?}</c> and
 /// <c>avalonia/preview/frame {uri, width, height, scale, data}</c> (data: base64 RGBA, top-down).
 /// </summary>
@@ -76,6 +79,8 @@ internal sealed class PreviewManager : IDisposable
                 return _previews.TryGetValue(uri, out var place) ? await place.PlaceAsync(p).ConfigureAwait(false) : new JsonObject { ["error"] = "The previewer is not running." };
             case "xamlpane/preview/pick":
                 return _previews.TryGetValue(uri, out var pick) ? await pick.PickAsync(p).ConfigureAwait(false) : null;
+            case "xamlpane/preview/locate":
+                return _previews.TryGetValue(uri, out var locate) ? await locate.LocateAsync(p).ConfigureAwait(false) : new JsonObject();
             default:
                 return null;
         }
@@ -103,6 +108,8 @@ internal sealed class PreviewManager : IDisposable
         private readonly CancellationTokenSource _cts = new();
         private PreviewerSession? _session;
         private XamlSourceMap? _sentMap;
+        private volatile bool _sentLoaded; // the host shows the last sent XAML
+        private (XamlSourceMap Map, XamlDocument Document)? _sentDocument;
         private CancellationTokenSource? _updateTimer;
         private double _scale = 1;
         private PreviewerTheme _theme = PreviewerTheme.None;
@@ -432,6 +439,7 @@ internal sealed class PreviewManager : IDisposable
             var context = await _owner._workspace.GetContextAsync(path).ConfigureAwait(false);
             var map = XamlPreprocessor.Prepare(text, _owner._workspace.Settings.Theme(_theme), _size);
             _sentMap = map;
+            _sentLoaded = false;
             Trace($"update xaml ({map.SentText.Length} chars, size {_size?.ToString() ?? "document"})");
             await session.UpdateXamlAsync(map.SentText, context.ProjectRelativePath).ConfigureAwait(false);
         }
@@ -460,6 +468,7 @@ internal sealed class PreviewManager : IDisposable
             Trace($"xaml result: {(ok ? "ok" : "error")}");
             if (result.Error == null && result.Exception == null)
             {
+                _sentLoaded = true;
                 await StatusAsync("live").ConfigureAwait(false);
                 return;
             }
@@ -652,7 +661,7 @@ internal sealed class PreviewManager : IDisposable
             var offset = map.ToOriginalOffset(result.Hit.Line, result.Hit.Column);
             if (offset == null) return new JsonObject { ["error"] = $"{result.Hit.TypeName}: its position is not in this document." };
             var (line, character) = Positions.At(map.Original, offset.Value);
-            return new JsonObject
+            var picked = new JsonObject
             {
                 ["line"] = line,
                 ["character"] = character,
@@ -661,6 +670,47 @@ internal sealed class PreviewManager : IDisposable
                 ["y"] = result.Hit.Y,
                 ["width"] = result.Hit.Width,
                 ["height"] = result.Hit.Height,
+            };
+            // The whole element, for selecting it in the editor (the root only gets the caret).
+            var node = DocumentOf(map).FindElementStartingAt(offset.Value);
+            if (node != null && node.Parent != null && node.End > node.Start)
+            {
+                var (endLine, endCharacter) = Positions.At(map.Original, node.End);
+                picked["endLine"] = endLine;
+                picked["endCharacter"] = endCharacter;
+            }
+            return picked;
+        }
+
+        private XamlDocument DocumentOf(XamlSourceMap map)
+        {
+            var parsed = _sentDocument;
+            if (parsed != null && ReferenceEquals(parsed.Value.Map, map)) return parsed.Value.Document;
+            var document = XamlDocument.Parse(map.Original);
+            _sentDocument = (map, document);
+            return document;
+        }
+
+        /// <summary>Where the element at a caret position (or its nearest ancestor the preview shows) is in the preview.</summary>
+        public async Task<JsonNode?> LocateAsync(JsonObject p)
+        {
+            var session = _session;
+            var map = _sentMap;
+            var text = _owner._getText(_uri);
+            if (session == null || map == null || text == null) return new JsonObject();
+            if (!_sentLoaded || !string.Equals(map.Original, text, StringComparison.Ordinal)) return new JsonObject { ["stale"] = true };
+            var chain = DocumentOf(map).GetElementChain(Positions.OffsetAt(text, p));
+            if (chain.Count > 32) chain.RemoveRange(32, chain.Count - 32);
+            if (chain.Count == 0) return new JsonObject();
+            var found = await session.FindElementsAsync(chain.Select(n => map.ToSentElement(n.Start, n.Element.NameEnd)).ToList()).ConfigureAwait(false);
+            if (found.Index < 0 || found.Index >= chain.Count || found.Elements.Count == 0) return new JsonObject();
+            return new JsonObject
+            {
+                ["name"] = chain[found.Index].Name,
+                ["rects"] = new JsonArray(found.Elements.Select(e => (JsonNode)new JsonObject
+                {
+                    ["x"] = e.X, ["y"] = e.Y, ["width"] = Math.Max(0, e.Width), ["height"] = Math.Max(0, e.Height),
+                }).ToArray()),
             };
         }
 

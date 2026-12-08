@@ -212,6 +212,15 @@ namespace XamlPane.PreviewHost
                         _channel.Send(reply);
                         break;
                     }
+                    case HostMessageKind.FindElements:
+                    {
+                        var id = m.Int();
+                        var count = m.Int();
+                        var candidates = new (int Line, int FromColumn, int ToColumn)[count];
+                        for (var i = 0; i < count; i++) candidates[i] = (m.Int(), m.Int(), m.Int());
+                        _channel.Send(HitTester.FindElements(_engine, candidates, id));
+                        break;
+                    }
                 }
             }
             catch (Exception ex)

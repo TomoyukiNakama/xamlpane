@@ -78,6 +78,15 @@ namespace XamlPane.Editor
         // What was last sent to the designer, to map the positions it reports back to the editor.
         private XamlSourceMap? _sentMap;
         private ITextSnapshot? _sentSnapshot;
+        private XamlPane.LanguageService.XamlDocument? _sentDocument; // parsed on demand
+        private bool _sentLoaded; // the host shows the last sent XAML (it loaded without errors)
+
+        // Preview ↔ source: the element at the caret is outlined in the preview.
+        private static readonly TimeSpan CaretSettling = TimeSpan.FromMilliseconds(120);
+        private readonly DispatcherTimer _caretThrottle;
+        private bool _revealSourceElement; // the caret moved: scroll the preview to its element
+        private bool _sourceElementStale;  // the preview changed: outline the caret's element again after the next frame
+        private int _sourceElementRequest;
 
         public PreviewController(IWpfTextView view, string filePath, PreviewPane pane)
         {
@@ -105,6 +114,17 @@ namespace XamlPane.Editor
                 if (!_disposed && _waitingForProjects) Start();
             };
             SolutionMonitor.ProjectsChanged += OnProjectsChanged;
+
+            _caretThrottle = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = CaretSettling };
+            _caretThrottle.Tick += (_, __) =>
+            {
+                _caretThrottle.Stop();
+                var reveal = _revealSourceElement;
+                _revealSourceElement = false;
+                ThreadHelper.JoinableTaskFactory.RunAsync(() => ShowSourceElementAsync(reveal))
+                    .FileAndForget("xamlpane/previewer/sourceElement");
+            };
+            _view.Caret.PositionChanged += OnCaretMoved;
 
             _view.TextBuffer.Changed += OnTextChanged;
             BuildMonitor.BuildStarted += OnBuildStarted;
@@ -136,7 +156,18 @@ namespace XamlPane.Editor
                 Start();
             };
             _pane.GoToLineRequested += (_, location) => GoTo(location.Line, location.Position);
-            _pane.InputEvent += (_, message) => _ = _session?.SendAsync(message);
+            _pane.InputEvent += (_, message) =>
+            {
+                _ = _session?.SendAsync(message);
+                // A click or a key may change the layout (an expander opens...): the caret's outline follows.
+                if (!(message is PointerMovedEventMessage)) _sourceElementStale = true;
+            };
+            _pane.ElementClicked += (_, point) =>
+            {
+                if (!Options.SyncPreviewWithSource) return;
+                ThreadHelper.JoinableTaskFactory.RunAsync(() => SelectClickedElementAsync(point.X, point.Y))
+                    .FileAndForget("xamlpane/previewer/click");
+            };
             _pane.ElementMoveRequested += (dx, dy, drop, expect) =>
                 ThreadHelper.JoinableTaskFactory.RunAsync(() => DesignElementAsync(true, dx, dy, drop, null, null, expect))
                     .FileAndForget("XamlPane/MoveElement");
@@ -396,6 +427,8 @@ namespace XamlPane.Editor
             {
                 _pane.SetStatus(PreviewStatus.Working, null);
                 _pane.ShowError(null, null);
+                _sentLoaded = true;
+                _sourceElementStale = true;
             }
         }
 
@@ -439,6 +472,11 @@ namespace XamlPane.Editor
             }
             _xamlSentMs = -1;
             _pane.RenderFrame(frame);
+            if (_sourceElementStale)
+            {
+                _sourceElementStale = false;
+                if (!_caretThrottle.IsEnabled) _caretThrottle.Start();
+            }
         }
 
         private void SendXaml()
@@ -450,6 +488,8 @@ namespace XamlPane.Editor
             _sentSnapshot = snapshot;
             _sentMap = map;
             if (!_firstFramePending) _xamlSentMs = _startClock.ElapsedMilliseconds;
+            _sentDocument = null;
+            _sentLoaded = false;
             _ = session.UpdateXamlAsync(map.SentText, _xamlProjectPath);
         }
 
@@ -741,7 +781,98 @@ namespace XamlPane.Editor
             var point = sentSnapshot.CreateTrackingPoint(offset.Value, PointTrackingMode.Negative)
                 .GetPoint(_view.TextBuffer.CurrentSnapshot);
             _selectedElement = point.Snapshot.CreateTrackingPoint(point.Position, PointTrackingMode.Negative);
-            MoveCaret(point);
+            SelectElementInEditor(sentSnapshot, offset.Value, focus: true);
+        }
+
+        /// <summary>A plain click in the preview (the app gets it too): selects the clicked element's XAML, the focus stays.</summary>
+        private async Task SelectClickedElementAsync(double x, double y)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            var session = _session;
+            if (session == null || !session.IsConnected) return;
+            var generation = _generation;
+            var hit = (await session.HitTestAsync(x, y)).Hit;
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (_disposed || generation != _generation || hit == null || _sentMap == null || _sentSnapshot == null) return;
+            var offset = _sentMap.ToOriginalOffset(hit.Line, hit.Column);
+            if (offset == null || offset.Value > _sentSnapshot.Length) return;
+            SelectElementInEditor(_sentSnapshot, offset.Value, focus: false);
+        }
+
+        private XamlPane.LanguageService.XamlDocument? SentDocument =>
+            _sentDocument ?? (_sentMap == null ? null : _sentDocument = XamlPane.LanguageService.XamlDocument.Parse(_sentMap.Original));
+
+        /// <summary>
+        /// Selects the whole element whose start tag is at <paramref name="tagStart"/> of the sent text (tracked into the
+        /// current text), caret on its start tag. The root element only gets the caret: selecting everything helps no one.
+        /// </summary>
+        private void SelectElementInEditor(ITextSnapshot sentSnapshot, int tagStart, bool focus)
+        {
+            var current = _view.TextBuffer.CurrentSnapshot;
+            var node = ReferenceEquals(sentSnapshot, _sentSnapshot) ? SentDocument?.FindElementStartingAt(tagStart) : null;
+            var start = new SnapshotPoint(sentSnapshot, tagStart).TranslateTo(current, PointTrackingMode.Negative);
+            if (node == null || node.Parent == null || node.End <= node.Start || node.End > sentSnapshot.Length)
+            {
+                _view.Selection.Clear();
+                _view.Caret.MoveTo(start);
+            }
+            else
+            {
+                var span = new SnapshotSpan(sentSnapshot, node.Start, node.End - node.Start).TranslateTo(current, SpanTrackingMode.EdgeExclusive);
+                _view.Caret.MoveTo(span.Start);
+                _view.Selection.Select(span, isReversed: true);
+                start = span.Start;
+            }
+            _view.ViewScroller.EnsureSpanVisible(new SnapshotSpan(start, 0));
+            if (focus) _view.VisualElement.Focus();
+        }
+
+        private void OnCaretMoved(object sender, CaretPositionChangedEventArgs e)
+        {
+            _revealSourceElement = true;
+            _caretThrottle.Stop();
+            _caretThrottle.Start();
+        }
+
+        /// <summary>Outlines in the preview the element the caret is in (or its nearest ancestor the preview shows).</summary>
+        private async Task ShowSourceElementAsync(bool reveal)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (_disposed) return;
+            var session = _session;
+            var map = _sentMap;
+            var sent = _sentSnapshot;
+            if (!Options.SyncPreviewWithSource || session == null || !session.IsConnected || map == null || sent == null)
+            {
+                _pane.ClearSourceElement();
+                return;
+            }
+            if (!_sentLoaded) return; // the preview still shows older XAML: wait for it (OnXamlResult)
+            var document = SentDocument;
+            var caret = _view.Caret.Position.BufferPosition;
+            if (document == null || caret.Snapshot.TextBuffer != sent.TextBuffer) return;
+            var offset = caret.TranslateTo(sent, PointTrackingMode.Negative).Position;
+            var chain = document.GetElementChain(offset);
+            if (chain.Count > 32) chain.RemoveRange(32, chain.Count - 32);
+            if (chain.Count == 0)
+            {
+                _pane.ClearSourceElement();
+                return;
+            }
+            var candidates = chain.Select(n => map.ToSentElement(n.Start, n.Element.NameEnd)).ToList();
+            var request = ++_sourceElementRequest;
+            var generation = _generation;
+            var result = await session.FindElementsAsync(candidates);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (_disposed || generation != _generation || request != _sourceElementRequest) return;
+            if (result.Index < 0 || result.Index >= chain.Count || result.Elements.Count == 0)
+            {
+                _pane.ClearSourceElement();
+                return;
+            }
+            var label = chain[result.Index].Name + (result.Elements.Count > 1 ? $" ×{result.Elements.Count}" : "");
+            var rects = result.Elements.Select(h => new System.Windows.Rect(h.X, h.Y, Math.Max(0, h.Width), Math.Max(0, h.Height))).ToList();
+            _pane.ShowSourceElement(rects, label, reveal);
         }
 
         private void MoveCaret(SnapshotPoint point)
@@ -786,6 +917,8 @@ namespace XamlPane.Editor
             if (_disposed) return;
             _disposed = true;
             _editThrottle.Stop();
+            _caretThrottle.Stop();
+            _view.Caret.PositionChanged -= OnCaretMoved;
             _projectRetry.Stop();
             SolutionMonitor.ProjectsChanged -= OnProjectsChanged;
             _view.TextBuffer.Changed -= OnTextChanged;

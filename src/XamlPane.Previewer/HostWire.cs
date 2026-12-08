@@ -21,12 +21,14 @@ namespace XamlPane.Previewer.Wire
         HitTest = 5,
         Shutdown = 6,
         FrameRate = 7,
+        FindElements = 8,
 
         // host → IDE
         Started = 101,
         XamlResult = 102,
         Frame = 103,
         HitResult = 104,
+        ElementsResult = 105,
     }
 
     public enum WirePointerKind : byte { Move = 0, Press = 1, Release = 2, Wheel = 3, Leave = 4 }

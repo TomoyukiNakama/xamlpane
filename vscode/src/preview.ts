@@ -4,7 +4,11 @@ import { LanguageClient, WorkspaceEdit as LspWorkspaceEdit } from 'vscode-langua
 
 interface FrameParams { uri: string; width: number; height: number; scale: number; data: string }
 interface StatusParams { uri: string; status: string; host?: string; message?: string; line?: number; character?: number; url?: string }
-interface PickResult { error?: string; line?: number; character?: number; type?: string; x?: number; y?: number; width?: number; height?: number }
+interface PickResult {
+    error?: string; line?: number; character?: number; endLine?: number; endCharacter?: number;
+    type?: string; x?: number; y?: number; width?: number; height?: number;
+}
+interface LocateResult { stale?: boolean; name?: string; rects?: { x: number; y: number; width: number; height: number }[] }
 interface HostItem { path: string; name: string; current: boolean }
 interface Size { width: number; height: number }
 interface DesignRequest { line: number; character: number; dx?: number; dy?: number; dropX?: number; dropY?: number; width?: number; height?: number; expectX?: number; expectY?: number }
@@ -101,6 +105,11 @@ export class PreviewPanel {
     private armed: string | undefined;
     private ownEdit = false;
     private frameWaiters: (() => void)[] = [];
+    // Preview ↔ source: the element at the caret is outlined in the preview.
+    private locateTimer: ReturnType<typeof setTimeout> | undefined;
+    private locateReveal = false;     // the caret moved: scroll the preview to its element
+    private locateAfterFrame = false; // the preview changed: outline the caret's element again after the next frame
+    private locateRequest = 0;
 
     private constructor(readonly client: LanguageClient, document: vscode.TextDocument) {
         this.document = document;
@@ -116,8 +125,15 @@ export class PreviewPanel {
                 void this.panel.webview.postMessage({ type: 'deselect' });
             }
         });
+        const carets = vscode.window.onDidChangeTextEditorSelection(e => {
+            if (e.textEditor.document === this.document) {
+                this.scheduleLocate(true);
+            }
+        });
         this.panel.onDidDispose(() => {
             edits.dispose();
+            carets.dispose();
+            clearTimeout(this.locateTimer);
             void this.client.sendRequest('xamlpane/preview/stop', { uri: this.uri }).then(undefined, () => undefined);
             if (PreviewPanel.current === this) {
                 PreviewPanel.current = undefined;
@@ -199,6 +215,10 @@ export class PreviewPanel {
                 resolve();
             }
             void this.panel.webview.postMessage({ type: 'frame', width: p.width, height: p.height, scale: p.scale, data: p.data });
+            if (this.locateAfterFrame) {
+                this.locateAfterFrame = false;
+                this.scheduleLocate(false);
+            }
         }
     }
 
@@ -207,6 +227,45 @@ export class PreviewPanel {
             return;
         }
         void this.panel.webview.postMessage({ type: 'status', status: p.status, message: p.message, line: p.line, character: p.character });
+        if (p.status === 'live') {
+            this.locateAfterFrame = true;
+        }
+    }
+
+    private get syncWithSource(): boolean {
+        return vscode.workspace.getConfiguration('xamlpane').get<boolean>('preview.syncWithSource') ?? true;
+    }
+
+    private scheduleLocate(reveal: boolean): void {
+        this.locateReveal ||= reveal;
+        clearTimeout(this.locateTimer);
+        this.locateTimer = setTimeout(() => {
+            const revealNow = this.locateReveal;
+            this.locateReveal = false;
+            void this.locate(revealNow);
+        }, 120);
+    }
+
+    /** Outlines in the preview the element the caret is in (or its nearest ancestor the preview shows). */
+    private async locate(reveal: boolean): Promise<void> {
+        const editor = vscode.window.visibleTextEditors.find(e => e.document === this.document);
+        if (!this.syncWithSource || !editor) {
+            void this.panel.webview.postMessage({ type: 'source', rects: [] });
+            return;
+        }
+        const request = ++this.locateRequest;
+        const caret = editor.selection.active;
+        const result = await this.client.sendRequest<LocateResult | null>('xamlpane/preview/locate', { uri: this.uri, line: caret.line, character: caret.character })
+            .then(r => r, () => null);
+        if (request !== this.locateRequest) {
+            return;
+        }
+        if (result?.stale) {
+            this.locateAfterFrame = true; // the preview is behind the editor: try again once it has caught up
+            this.locateReveal ||= reveal;
+            return;
+        }
+        void this.panel.webview.postMessage({ type: 'source', rects: result?.rects ?? [], label: result?.name ?? '', reveal });
     }
 
     private async onMessage(m: { type: string; [key: string]: unknown }): Promise<void> {
@@ -249,7 +308,22 @@ export class PreviewPanel {
                 break;
             case 'input':
                 void this.client.sendRequest('xamlpane/preview/input', { uri: this.uri, ...(m.event as object) });
+                // A click or a key may change the layout (an expander opens...): the caret's outline follows.
+                if ((m.event as { kind?: string }).kind !== 'move') {
+                    this.locateAfterFrame = true;
+                }
                 break;
+            case 'click': {
+                // A plain click (the application gets it too): select the clicked element's markup, the focus stays here.
+                if (!this.syncWithSource) {
+                    break;
+                }
+                const result = await this.client.sendRequest<PickResult | null>('xamlpane/preview/pick', { uri: this.uri, x: m.x, y: m.y });
+                if (result && !result.error && result.line !== undefined) {
+                    await this.reveal(result.line, result.character ?? 0, true, result);
+                }
+                break;
+            }
             case 'pick': {
                 const result = await this.client.sendRequest<PickResult | null>('xamlpane/preview/pick', { uri: this.uri, x: m.x, y: m.y });
                 if (!result || result.error || result.line === undefined) {
@@ -258,7 +332,7 @@ export class PreviewPanel {
                     break;
                 }
                 this.select(result);
-                await this.reveal(result.line, result.character ?? 0);
+                await this.reveal(result.line, result.character ?? 0, false, result);
                 break;
             }
             case 'move':
@@ -326,12 +400,16 @@ export class PreviewPanel {
         return result.message ?? '';
     }
 
-    /** Puts the caret at a position of the previewed document, in the editor that shows it. */
-    private async reveal(line: number, character: number, keepFocus = false): Promise<void> {
+    /**
+     * Puts the caret at a position of the previewed document, in the editor that shows it; with <c>end</c> the whole
+     * element up to there is selected (the caret stays on its start tag).
+     */
+    private async reveal(line: number, character: number, keepFocus = false, end?: { endLine?: number; endCharacter?: number }): Promise<void> {
         const position = new vscode.Position(line, character);
         const shown = vscode.window.visibleTextEditors.find(e => e.document.uri.toString() === this.uri);
         const editor = await vscode.window.showTextDocument(this.document, { viewColumn: shown?.viewColumn ?? vscode.ViewColumn.One, preserveFocus: keepFocus });
-        editor.selection = new vscode.Selection(position, position);
+        const anchor = end?.endLine !== undefined ? new vscode.Position(end.endLine, end.endCharacter ?? 0) : position;
+        editor.selection = new vscode.Selection(anchor, position);
         editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
 }
@@ -367,6 +445,9 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   #highlight .se { right: -6px; bottom: -6px; cursor: nwse-resize; }
   #ghost { position: absolute; border: 1px dashed var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 15%, transparent); pointer-events: none; display: none; box-sizing: border-box; }
   #highlight span { position: absolute; left: -2px; top: -18px; background: var(--vscode-focusBorder); color: var(--vscode-button-foreground); font-size: 11px; padding: 0 4px; white-space: nowrap; }
+  #source { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #source div { position: absolute; box-sizing: border-box; border: 1px dashed var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 12%, transparent); }
+  #source span { position: absolute; left: -1px; top: -15px; background: var(--vscode-focusBorder); color: var(--vscode-button-foreground); font-size: 10px; padding: 0 3px; white-space: nowrap; opacity: .85; }
   #placeholder { margin: auto; padding: 16px; text-align: center; opacity: .8; white-space: pre-wrap; }
   #placeholder a, #error a { color: var(--vscode-textLink-foreground); cursor: pointer; }
   #error { display: none; border-top: 1px solid var(--vscode-panel-border); padding: 6px 8px; white-space: pre-wrap; max-height: 30%; overflow: auto; color: var(--vscode-errorForeground); }
@@ -394,7 +475,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   </div>
   <div id="surface">
     <div id="placeholder">Starting the previewer…</div>
-    <div id="stage" hidden><canvas id="canvas"></canvas><div id="highlight" title="Drag to move, drag a handle to resize, Esc to deselect"><span></span><i class="e"></i><i class="s"></i><i class="se"></i></div><div id="ghost"></div></div>
+    <div id="stage" hidden><canvas id="canvas"></canvas><div id="source"></div><div id="highlight" title="Drag to move, drag a handle to resize, Esc to deselect"><span></span><i class="e"></i><i class="s"></i><i class="se"></i></div><div id="ghost"></div></div>
   </div>
   <div id="error"></div>
 <script nonce="${nonce}">
@@ -434,6 +515,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
 
   function layout() {
     if (typeof showSelection === 'function' && selection) showSelection();
+    showSource(false);
     if (!logical) return;
     canvas.style.width = (logical.width * zoom) + 'px';
     canvas.style.height = (logical.height * zoom) + 'px';
@@ -517,6 +599,10 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
       // The selected element: its frame stays, with handles, until Esc or another edit of the document.
       selection = { x: m.x, y: m.y, width: m.width, height: m.height, label: m.label || '', line: m.line, character: m.character };
       showSelection();
+    } else if (m.type === 'source') {
+      // The element at the editor's caret (several rectangles for an item template).
+      source = { rects: m.rects || [], label: m.label || '' };
+      showSource(!!m.reveal);
     } else if (m.type === 'deselect') {
       selection = null;
       showSelection();
@@ -556,6 +642,26 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   const buttons = ['Left', 'Middle', 'Right'];
   let picking = false, lastMove = 0, armed = false, placing = false;
 
+  // ---- the element at the editor's caret
+  let source = { rects: [], label: '' };
+  function showSource(reveal) {
+    const layer = $('source');
+    layer.textContent = '';
+    source.rects.forEach((r, i) => {
+      const d = document.createElement('div');
+      d.style.left = (r.x * zoom) + 'px'; d.style.top = (r.y * zoom) + 'px';
+      d.style.width = Math.max(2, r.width * zoom) + 'px'; d.style.height = Math.max(2, r.height * zoom) + 'px';
+      const same = selection && Math.abs(selection.x - r.x) + Math.abs(selection.y - r.y) + Math.abs(selection.width - r.width) + Math.abs(selection.height - r.height) < 1;
+      if (i === 0 && source.label && !same) {
+        const s = document.createElement('span');
+        s.textContent = source.label + (source.rects.length > 1 ? ' \u00d7' + source.rects.length : '');
+        d.appendChild(s);
+      }
+      layer.appendChild(d);
+      if (i === 0 && reveal) d.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
   // ---- the selected element: move it by dragging its frame, resize it by dragging a handle
   let selection = null;   // { x, y, width, height (Avalonia units), label, line, character }
   let drag = null;        // { mode: 'move' | 'e' | 's' | 'se', startX, startY (client), moved }
@@ -566,6 +672,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   }
   function showSelection() {
     ghost.style.display = 'none';
+    showSource(false);
     if (!selection) { box.style.display = 'none'; return; }
     place(box, selection);
     box.firstElementChild.textContent = selection.label;
@@ -608,7 +715,11 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
     ghost.style.display = 'none';
     if (!current.moved) {
       // A plain click on the selected element goes to the application, as if the frame were not there.
-      if (current.mode === 'move') { input('down', e, { button: 'Left' }); input('up', e, { button: 'Left' }); }
+      if (current.mode === 'move') {
+        input('down', e, { button: 'Left' }); input('up', e, { button: 'Left' });
+        const p = point(e);
+        vscode.postMessage({ type: 'click', x: p.x, y: p.y });
+      }
       return;
     }
     const r = dragged(e, current);
@@ -665,6 +776,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
       return;
     }
     input('down', e, { button: buttons[e.button] || 'Left' });
+    if (e.button === 0) { const p = point(e); vscode.postMessage({ type: 'click', x: p.x, y: p.y }); }
   });
   canvas.addEventListener('mouseup', e => {
     if (picking && e.button === 0) { picking = false; return; }

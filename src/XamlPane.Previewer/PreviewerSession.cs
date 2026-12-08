@@ -49,6 +49,8 @@ namespace XamlPane.Previewer
         private WireChannel? _channel;
         private Process? _process;
         private int _nextHitId;
+        private readonly ConcurrentDictionary<int, TaskCompletionSource<ElementBoundsResult>> _finds =
+            new ConcurrentDictionary<int, TaskCompletionSource<ElementBoundsResult>>();
 
         public PreviewerSession(PreviewerParameters parameters, Action<string>? log = null)
         {
@@ -262,6 +264,25 @@ namespace XamlPane.Previewer
                         if (_hits.TryRemove(id, out var tcs)) tcs.TrySetResult(hit);
                         break;
                     }
+                    case HostMessageKind.ElementsResult:
+                    {
+                        var id = m.Int();
+                        var found = new ElementBoundsResult { Index = m.Int() };
+                        var count = m.Int();
+                        for (var i = 0; i < count; i++)
+                        {
+                            found.Elements.Add(new ElementHit
+                            {
+                                X = m.Double(),
+                                Y = m.Double(),
+                                Width = m.Double(),
+                                Height = m.Double(),
+                                TypeName = m.String() ?? "",
+                            });
+                        }
+                        if (_finds.TryRemove(id, out var tcs)) tcs.TrySetResult(found);
+                        break;
+                    }
                     default:
                         _log?.Invoke($"Ignored preview host message {m.Kind}");
                         break;
@@ -374,6 +395,24 @@ namespace XamlPane.Previewer
             return done == tcs.Task ? tcs.Task.Result : new ElementHitResult { Error = "The previewer did not answer." };
         }
 
+        /// <summary>
+        /// Finds where elements of the sent XAML are shown: the first of <paramref name="candidates"/> (innermost first)
+        /// that produced visible controls. Never throws; an empty result when nothing is found or the host is gone.
+        /// </summary>
+        public async Task<ElementBoundsResult> FindElementsAsync(IReadOnlyList<ElementSourcePosition> candidates)
+        {
+            if (_channel == null || candidates.Count == 0) return new ElementBoundsResult();
+            var id = Interlocked.Increment(ref _nextHitId);
+            var tcs = new TaskCompletionSource<ElementBoundsResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _finds[id] = tcs;
+            var message = new WireWriter(HostMessageKind.FindElements).Int(id).Int(candidates.Count);
+            foreach (var c in candidates) message.Int(c.Line).Int(c.FromColumn).Int(c.ToColumn);
+            await SendWireAsync(message).ConfigureAwait(false);
+            var done = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+            _finds.TryRemove(id, out _);
+            return done == tcs.Task ? tcs.Task.Result : new ElementBoundsResult();
+        }
+
         public Task UpdateXamlAsync(string xaml, string xamlFileProjectPath) =>
             SendAsync(new UpdateXamlMessage
             {
@@ -395,6 +434,8 @@ namespace XamlPane.Previewer
             try { _pipe?.Dispose(); } catch { /* ignore */ }
             foreach (var pending in _hits.Values) pending.TrySetResult(new ElementHitResult { Error = "The previewer was closed." });
             _hits.Clear();
+            foreach (var pending in _finds.Values) pending.TrySetResult(new ElementBoundsResult());
+            _finds.Clear();
             var process = _process;
             if (process != null) PreviewerProcess.KillTree(process);
         }

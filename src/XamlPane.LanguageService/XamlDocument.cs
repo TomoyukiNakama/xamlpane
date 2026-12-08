@@ -174,6 +174,31 @@ namespace XamlPane.LanguageService
             return best;
         }
 
+        /// <summary>
+        /// The elements around <paramref name="offset"/>, innermost first, without property elements (such as
+        /// Grid.RowDefinitions): what the preview can show for a caret position.
+        /// </summary>
+        public List<XamlNode> GetElementChain(int offset)
+        {
+            var chain = new List<XamlNode>();
+            for (var node = FindNode(offset); node != null; node = node.Parent)
+            {
+                if (!node.IsPropertyElement) chain.Add(node);
+            }
+            return chain;
+        }
+
+        /// <summary>The element whose start tag begins at <paramref name="tagStart"/> (the '&lt;').</summary>
+        public XamlNode? FindElementStartingAt(int tagStart)
+        {
+            foreach (var node in Nodes)
+            {
+                if (node.Start == tagStart) return node;
+                if (node.Start > tagStart) break;
+            }
+            return null;
+        }
+
         private static bool Starts(string text, int index, string value) =>
             string.CompareOrdinal(text, index, value, 0, value.Length) == 0;
     }

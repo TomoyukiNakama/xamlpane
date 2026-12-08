@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.VisualTree;
@@ -46,6 +47,54 @@ namespace XamlPane.PreviewHost
                 return Hit(reply, info.Value.Line, info.Value.Column, window, v);
             }
             return reply.Bool(false).String($"{hit.GetType().Name} is not part of this document.");
+        }
+
+        /// <summary>
+        /// "Where in the preview is this element of the document?" (the caret's element, shown in the preview). The
+        /// candidates are start tags in the sent XAML, innermost first (line 0: the root element); the first one that
+        /// produced visible controls wins. Reply: the index of that candidate (-1: none) and the bounds of every control
+        /// created from it (several for an item template), in logical coordinates of the window's client area.
+        /// </summary>
+        public static WireWriter FindElements(PreviewEngine engine, (int Line, int FromColumn, int ToColumn)[] candidates, int id)
+        {
+            var reply = new WireWriter(HostMessageKind.ElementsResult).Int(id);
+            var window = engine.Window;
+            var root = engine.Root as Visual;
+            if (window == null || root == null || candidates.Length == 0 || !SourceInfo.Supported) return reply.Int(-1).Int(0);
+
+            var documentUri = SourceInfo.Get(root)?.Uri ?? FirstSourceUri(root);
+            var found = new List<(int Index, Visual Visual)>();
+            var best = int.MaxValue;
+            foreach (var v in root.GetVisualDescendants().Take(20000))
+            {
+                if (!v.IsEffectivelyVisible) continue;
+                var info = SourceInfo.Get(v);
+                if (info == null || info.Value.Line <= 0 || !Equals(info.Value.Uri, documentUri)) continue;
+                for (var i = 0; i < candidates.Length && i <= best; i++)
+                {
+                    var c = candidates[i];
+                    if (c.Line != info.Value.Line || info.Value.Column < c.FromColumn || info.Value.Column > c.ToColumn) continue;
+                    if (i < best) { best = i; found.Clear(); }
+                    found.Add((i, v));
+                    break;
+                }
+            }
+            if (found.Count == 0)
+            {
+                // The root object has no source info of its own: "line 0" stands for it.
+                var rootIndex = Array.FindIndex(candidates, c => c.Line == 0);
+                if (rootIndex < 0) return reply.Int(-1).Int(0);
+                found.Add((rootIndex, root));
+                best = rootIndex;
+            }
+            const int MaxRects = 200;
+            reply.Int(best).Int(Math.Min(found.Count, MaxRects));
+            foreach (var (_, v) in found.Take(MaxRects))
+            {
+                var origin = v.TranslatePoint(new Point(0, 0), window) ?? new Point(0, 0);
+                reply.Double(origin.X).Double(origin.Y).Double(v.Bounds.Width).Double(v.Bounds.Height).String(v.GetType().Name);
+            }
+            return reply;
         }
 
         private static WireWriter Hit(WireWriter reply, int line, int column, Visual topLevel, Visual v)

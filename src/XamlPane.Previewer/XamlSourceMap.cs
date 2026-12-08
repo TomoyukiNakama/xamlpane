@@ -68,6 +68,47 @@ namespace XamlPane.Previewer
             return FindTagStart(Original, offset - shift);
         }
 
+        /// <summary>
+        /// The way there: where the element start tag at <paramref name="tagStart"/> of the original text (name ending
+        /// at <paramref name="nameEnd"/>) is in the sent text, as the designer reports positions. The root element is
+        /// line 0 (the designer gives the root object no source info).
+        /// </summary>
+        public ElementSourcePosition ToSentElement(int tagStart, int nameEnd)
+        {
+            ThemeInjection.TryFindRootStartTag(Original, out _, out var rootStart, out _);
+            if (tagStart == rootStart) return new ElementSourcePosition(0, 0, 0);
+            var (line, column) = LineColumnOf(SentText, ToSentOffset(tagStart));
+            var (endLine, endColumn) = LineColumnOf(SentText, ToSentOffset(Math.Max(tagStart, nameEnd)));
+            return new ElementSourcePosition(line, column, endLine == line ? endColumn : int.MaxValue);
+        }
+
+        /// <summary>Offset in the original text → offset in the sent text (injected text before it shifts it).</summary>
+        public int ToSentOffset(int offset)
+        {
+            var shift = 0;
+            foreach (var (insertOffset, text) in _inserts)
+            {
+                if (insertOffset > offset) break;
+                shift += text.Length;
+            }
+            return offset + shift;
+        }
+
+        /// <summary>0-based offset → 1-based line/column (XML line info, '\n' separated).</summary>
+        public static (int Line, int Column) LineColumnOf(string text, int offset)
+        {
+            offset = Math.Max(0, Math.Min(offset, text.Length));
+            var line = 1;
+            var lineStart = 0;
+            for (var i = 0; i < offset; i++)
+            {
+                if (text[i] != '\n') continue;
+                line++;
+                lineStart = i + 1;
+            }
+            return (line, offset - lineStart + 1);
+        }
+
         /// <summary>1-based line/column (XML line info, '\n' separated) → 0-based offset.</summary>
         public static int? OffsetOf(string text, int line, int column)
         {

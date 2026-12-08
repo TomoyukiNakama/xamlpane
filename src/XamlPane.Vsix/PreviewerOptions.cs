@@ -103,6 +103,12 @@ namespace XamlPane
         public bool ShowStyleIndicators { get; set; } = true;
 
         [Category("Editor")]
+        [DisplayName("Sync preview and source")]
+        [Description("Clicking an element in the preview selects its XAML in the editor, and the element at the caret is outlined in the preview.")]
+        [DefaultValue(true)]
+        public bool SyncPreviewWithSource { get; set; } = true;
+
+        [Category("Editor")]
         [DisplayName("XAML colour scheme")]
         [Description("Colours of XAML documents. Editor: the colours of Visual Studio's WPF XAML editor as set in Fonts and Colors (\"XAML Name\", \"XAML Attribute\"...). Detailed: elements, properties, attached properties, " +
                      "events and directives each in their own colour. Classic: fixed colours like Visual Studio's XAML editor defaults.")]

@@ -387,6 +387,43 @@ public class ServerTests
         Assert.StartsWith("<StackPanel", await PickAt(300, 62));                                  // empty area of a panel: the panel
         Assert.StartsWith("<UserControl", await PickAt(5, 60));                                   // the margin around the Grid: the root element
 
+        // Preview -> source: "pick" also says where the element ends, so the editor can select all of it.
+        static int OffsetOf(string t, int line, int character)
+        {
+            var offset = 0;
+            for (var l = 0; l < line; l++) offset = t.IndexOf('\n', offset) + 1;
+            return offset + character;
+        }
+        var button = (await client.RequestAsync("xamlpane/preview/pick", new JsonObject { ["uri"] = uri, ["x"] = 88, ["y"] = 62 }))!;
+        var buttonStart = OffsetOf(text, button["line"]!.GetValue<int>(), button["character"]!.GetValue<int>());
+        var buttonEnd = OffsetOf(text, button["endLine"]!.GetValue<int>(), button["endCharacter"]!.GetValue<int>());
+        var buttonXaml = text.Substring(buttonStart, buttonEnd - buttonStart);
+        _out.WriteLine("picked element: " + buttonXaml);
+        Assert.StartsWith("<Button x:Name=\"OkButton\"", buttonXaml);
+        Assert.True(buttonXaml.EndsWith("/>", StringComparison.Ordinal) || buttonXaml.EndsWith("</Button>", StringComparison.Ordinal), buttonXaml);
+
+        // Source -> preview: where the element at a caret position is shown.
+        async Task<JsonNode> LocateAt(string marker)
+        {
+            var offset = text.IndexOf(marker, StringComparison.Ordinal) + 2;
+            var before = text.Substring(0, offset);
+            var line = before.Count(c => c == '\n');
+            var located = await client.RequestAsync("xamlpane/preview/locate", new JsonObject
+            {
+                ["uri"] = uri, ["line"] = line, ["character"] = offset - (before.LastIndexOf('\n') + 1),
+            });
+            _out.WriteLine($"locate {marker}: {located?.ToJsonString()}");
+            return located!;
+        }
+        var title = await LocateAt("Classes=\"title\"");
+        Assert.Equal("TextBlock", title["name"]!.GetValue<string>());
+        var titleRect = Assert.Single(title["rects"]!.AsArray())!;
+        Assert.True(titleRect["x"]!.GetValue<double>() <= 40 && titleRect["x"]!.GetValue<double>() + titleRect["width"]!.GetValue<double>() >= 40);
+        Assert.True(titleRect["y"]!.GetValue<double>() <= 30 && titleRect["y"]!.GetValue<double>() + titleRect["height"]!.GetValue<double>() >= 30);
+        // An item template: every item created from it.
+        var items = await LocateAt("Text=\"{Binding Name}\"");
+        Assert.True(items["rects"]!.AsArray().Count > 1, items.ToJsonString());
+
         // An edit is rendered: a larger design size gives a larger frame.
         while (client.Notifications.TryTake(out _)) { }
         client.Change(uri, text.Replace("d:DesignWidth=\"420\"", "d:DesignWidth=\"500\""), 2);

@@ -70,6 +70,10 @@ namespace XamlPane.Editor
         private readonly TextBlock _notice = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0), Opacity = 0.85, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 400 };
         private readonly System.Windows.Threading.DispatcherTimer _noticeTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         private bool _picking;
+        // The element at the editor's caret (see ShowSourceElement): drawn under the selection, never takes the mouse.
+        private readonly Canvas _sourceLayer = new Canvas { IsHitTestVisible = false };
+        private IReadOnlyList<Rect> _sourceRects = Array.Empty<Rect>();
+        private string _sourceLabel = "";
         private readonly TextBlock _placeholder = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16), Opacity = 0.8 };
         private readonly Border _errorBar = new Border { Padding = new Thickness(6), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0, 1, 0, 0) };
         private readonly TextBox _errorText = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 140, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
@@ -171,6 +175,7 @@ namespace XamlPane.Editor
             _highlightLabel.SetResourceReference(Border.BackgroundProperty, EnvironmentColors.SystemHighlightBrushKey);
             _highlightText.SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.SystemHighlightTextBrushKey);
             _highlightLabel.Child = _highlightText;
+            _overlay.Children.Add(_sourceLayer);
             _overlay.Children.Add(_highlight);
             _overlay.Children.Add(_highlightLabel);
             InitializeSelection();
@@ -261,6 +266,11 @@ namespace XamlPane.Editor
                 }
                 _image.CaptureMouse();
                 SendPointer(e, PointerKind.Pressed, ToAvalonia(e.ChangedButton));
+                if (e.ChangedButton == System.Windows.Input.MouseButton.Left && _bitmap != null)
+                {
+                    var (x, y) = ToAvaloniaPoint(e);
+                    ElementClicked?.Invoke(this, new Point(x, y));
+                }
                 e.Handled = true;
             };
             _image.MouseUp += (_, e) =>
@@ -361,6 +371,9 @@ namespace XamlPane.Editor
         public event EventHandler<string>? ProjectChanged;
         public event EventHandler<(int Line, int Position)>? GoToLineRequested;
         public event EventHandler<OutgoingMessage>? InputEvent;
+
+        /// <summary>A plain left click on the preview (also forwarded to the app), in logical coordinates of the previewed content.</summary>
+        public event EventHandler<Point>? ElementClicked;
 
         /// <summary>Ctrl+Click on the preview, in logical coordinates of the previewed content.</summary>
         public event EventHandler<Point>? ElementPickRequested;
@@ -472,6 +485,7 @@ namespace XamlPane.Editor
             // It stays selected: its frame can be dragged (move) and has handles (resize).
             _selection = new Rect(x, y, Math.Max(0, width), Math.Max(0, height));
             LayoutSelection();
+            LayoutSourceElement();
         }
 
         private void ClearHighlight()
@@ -481,10 +495,63 @@ namespace XamlPane.Editor
             _highlight.Visibility = Visibility.Collapsed;
             _highlightLabel.Visibility = Visibility.Collapsed;
             LayoutSelection();
+            LayoutSourceElement();
         }
 
         /// <summary>Removes the selection frame (the document changed, Esc).</summary>
         public void ClearSelection() => ClearHighlight();
+
+        /// <summary>
+        /// Outlines where the element at the editor's caret is shown (several rectangles for an item template), in
+        /// logical coordinates of the previewed content; <paramref name="reveal"/> scrolls the first one into view.
+        /// </summary>
+        public void ShowSourceElement(IReadOnlyList<Rect> rects, string label, bool reveal)
+        {
+            _sourceRects = rects;
+            _sourceLabel = label;
+            LayoutSourceElement();
+            if (reveal && rects.Count > 0 && _bitmap != null)
+            {
+                var r = rects[0];
+                _overlay.BringIntoView(new Rect(r.X * Zoom, r.Y * Zoom, Math.Max(2, r.Width * Zoom), Math.Max(2, r.Height * Zoom)));
+            }
+        }
+
+        public void ClearSourceElement()
+        {
+            if (_sourceRects.Count == 0) return;
+            _sourceRects = Array.Empty<Rect>();
+            LayoutSourceElement();
+        }
+
+        private void LayoutSourceElement()
+        {
+            _sourceLayer.Children.Clear();
+            for (var i = 0; i < _sourceRects.Count; i++)
+            {
+                var r = _sourceRects[i];
+                double left = r.X * Zoom, top = r.Y * Zoom, width = Math.Max(2, r.Width * Zoom), height = Math.Max(2, r.Height * Zoom);
+                var fill = new Rectangle { Width = width, Height = height, Opacity = 0.12 };
+                fill.SetResourceReference(Shape.FillProperty, EnvironmentColors.SystemHighlightBrushKey);
+                var outline = new Rectangle { Width = width, Height = height, StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 3, 2 } };
+                outline.SetResourceReference(Shape.StrokeProperty, EnvironmentColors.SystemHighlightBrushKey);
+                foreach (var shape in new[] { fill, outline })
+                {
+                    Canvas.SetLeft(shape, left);
+                    Canvas.SetTop(shape, top);
+                    _sourceLayer.Children.Add(shape);
+                }
+                // No second label when the selection frame (which has its own) is around the same element.
+                if (i > 0 || _sourceLabel.Length == 0 || (_selection is Rect s && Math.Abs(s.X - r.X) + Math.Abs(s.Y - r.Y) + Math.Abs(s.Width - r.Width) + Math.Abs(s.Height - r.Height) < 1)) continue;
+                var label = new Border { Padding = new Thickness(3, 0, 3, 0), Opacity = 0.85, Child = new TextBlock { Text = _sourceLabel, FontSize = 10 } };
+                label.SetResourceReference(Border.BackgroundProperty, EnvironmentColors.SystemHighlightBrushKey);
+                ((TextBlock)label.Child).SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.SystemHighlightTextBrushKey);
+                // Above the element, like the selection frame's label; inside its corner when there is no room above.
+                Canvas.SetLeft(label, left);
+                Canvas.SetTop(label, top >= 14 ? top - 14 : top);
+                _sourceLayer.Children.Add(label);
+            }
+        }
 
         // ------------------------------------------------------------------ selected element: move and resize
 
@@ -639,6 +706,11 @@ namespace XamlPane.Editor
                 {
                     SendPointer(e, PointerKind.Pressed, MouseButton.Left);
                     SendPointer(e, PointerKind.Released, MouseButton.Left);
+                    if (_bitmap != null)
+                    {
+                        var (x, y) = ToAvaloniaPoint(e);
+                        ElementClicked?.Invoke(this, new Point(x, y));
+                    }
                 }
                 return;
             }
@@ -667,6 +739,7 @@ namespace XamlPane.Editor
             if (Math.Abs(zoom - Zoom) < 0.001) return;
             Zoom = zoom;
             ClearHighlight();
+            LayoutSourceElement();
             _zoomCombo.ToolTip = $"Zoom {zoom * 100:0}% (Ctrl+Wheel)";
             ZoomChanged?.Invoke(this, zoom);
         }

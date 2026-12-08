@@ -196,6 +196,11 @@
           "default": true,
           "description": "Show an \"S\" after elements that styles of the document apply to (hover for the styles, Ctrl+Click to go to the first one)."
         },
+        "xamlpane.preview.syncWithSource": {
+          "type": "boolean",
+          "default": true,
+          "description": "Clicking an element in the preview selects its XAML in the editor, and the element at the caret is outlined in the preview."
+        },
         "xamlpane.preview.defaultZoom": {
           "type": "string",
           "enum": [
