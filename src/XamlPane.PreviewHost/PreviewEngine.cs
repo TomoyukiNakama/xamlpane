@@ -50,6 +50,7 @@ namespace XamlPane.PreviewHost
         private MethodInfo _loadMethod = null!;
         private MethodInfo? _createPreviewWithControl;
         private MethodInfo _applyDesignModeProperties = null!;
+        private MethodInfo? _immediateRender;
         private Window? _window;
         private double _scaling = 1;
 
@@ -112,6 +113,8 @@ namespace XamlPane.PreviewHost
             // Avalonia 12; Avalonia 11 had this logic inline in its designer (see CreatePreviewControl).
             _createPreviewWithControl = typeof(Design).GetMethod("CreatePreviewWithControl", AnyStatic);
             _applyDesignModeProperties = typeof(Design).GetMethod("ApplyDesignModeProperties", AnyStatic)!;
+            _immediateRender = typeof(Visual).Assembly.GetType("Avalonia.Rendering.ImmediateRenderer")
+                ?.GetMethod("Render", AnyStatic, null, new[] { typeof(Avalonia.Media.DrawingContext), typeof(Visual) }, null);
         }
 
         /// <summary>Loads a document and makes it the current preview. On failure the previous preview stays.</summary>
@@ -232,8 +235,7 @@ namespace XamlPane.PreviewHost
             var size = window.ClientSize;
             var width = Math.Max(1, Math.Min(4096, (int)Math.Ceiling(size.Width * _scaling)));
             var height = Math.Max(1, Math.Min(4096, (int)Math.Ceiling(size.Height * _scaling)));
-            using var bitmap = new RenderTargetBitmap(new PixelSize(width, height), new Vector(96 * _scaling, 96 * _scaling));
-            bitmap.Render(window);
+            using var bitmap = RenderScaled(window, new PixelSize(width, height), _scaling);
             var stride = width * 4;
             var pixels = new byte[stride * height];
             var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
@@ -254,6 +256,35 @@ namespace XamlPane.PreviewHost
                 Format = bitmap.Format == PixelFormat.Rgba8888 ? (byte)1 : (byte)0,
                 Pixels = pixels,
             };
+        }
+
+        /// <summary>
+        /// Renders the window at <paramref name="scaling"/>. A bitmap whose DPI is not 96 (RenderTargetBitmap.Render) loses
+        /// the DPI scale after a Border with BoxShadow: the border's later children are scaled twice and land too small, too
+        /// far up and left (seen in Avalonia 11.3 to 12.2, GitHub issue #5). So the bitmap is made at 96 DPI and the scale
+        /// is an ordinary transform, drawn with the renderer RenderTargetBitmap.Render uses (the internal ImmediateRenderer).
+        /// </summary>
+        private RenderTargetBitmap RenderScaled(Window window, PixelSize size, double scaling)
+        {
+            if (_immediateRender == null || Math.Abs(scaling - 1) < 0.0001)
+            {
+                var plain = new RenderTargetBitmap(size, new Vector(96 * scaling, 96 * scaling));
+                plain.Render(window);
+                return plain;
+            }
+            var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
+            try
+            {
+                using var context = bitmap.CreateDrawingContext();
+                using (context.PushTransform(Matrix.CreateScale(scaling, scaling)))
+                    Invoke(_immediateRender, context, window);
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
         }
 
         // ------------------------------------------------------------------ input

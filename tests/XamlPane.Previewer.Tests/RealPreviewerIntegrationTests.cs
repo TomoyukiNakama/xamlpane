@@ -172,6 +172,55 @@ public class RealPreviewerIntegrationTests
         await run;
     }
 
+    /// <summary>
+    /// GitHub issue #5: rendered at a scale other than 1 (zoom "Fit", or 150 % Windows scaling), the children after the
+    /// first of a Border with BoxShadow were scaled twice and drawn too small, up and to the left.
+    /// </summary>
+    [Theory]
+    [InlineData(48)]  // scale 0.5
+    [InlineData(144)] // scale 1.5
+    public async Task BoxShadowBorder_ChildrenStayInPlace_WhenScaled(int dpi)
+    {
+        var parameters = GetParameters();
+        if (!File.Exists(parameters.TargetPath)) { _out.WriteLine("SKIPPED: build the sample first."); return; }
+        const string xaml = """
+            <UserControl xmlns="https://github.com/avaloniaui" Width="200" Height="100" Background="Lime">
+              <Border Margin="20" Background="Blue" CornerRadius="4" BoxShadow="5 5 10 0 DarkGray">
+                <StackPanel>
+                  <Border Height="20" Background="White" />
+                  <Border Height="30" Background="Red" />
+                </StackPanel>
+              </Border>
+            </UserControl>
+            """;
+        using var session = new PreviewerSession(parameters, line => _out.WriteLine("[host] " + line));
+        var frames = new System.Collections.Concurrent.BlockingCollection<FrameMessage>();
+        session.SessionStarted += started => { _ = session.SendDpiAsync(dpi); _ = session.UpdateXamlAsync(xaml, "/Shadow.axaml"); };
+        session.FrameReceived += f => frames.Add(f);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var run = session.RunAsync(cts.Token);
+
+        var scale = dpi / 96.0;
+        FrameMessage frame;
+        do { frame = TakeNonEmptyFrame(frames, run); } while (frame.Width != (int)Math.Ceiling(200 * scale));
+        SaveBmp(frame, $"box-shadow-{dpi}.bmp");
+
+        (byte R, byte G, byte B) At(double x, double y)
+        {
+            var i = (int)(y * scale) * frame.Stride + (int)(x * scale) * 4;
+            return frame.Format == PixelFormat.Rgba8888
+                ? (frame.Data[i], frame.Data[i + 1], frame.Data[i + 2])
+                : (frame.Data[i + 2], frame.Data[i + 1], frame.Data[i]);
+        }
+        Assert.Equal(((byte)255, (byte)255, (byte)255), At(25, 30)); // first child (white): y 20..40
+        Assert.Equal(((byte)255, (byte)0, (byte)0), At(100, 50));     // second child (red): y 40..70
+        Assert.Equal(((byte)255, (byte)0, (byte)0), At(170, 65));
+        Assert.Equal(((byte)0, (byte)0, (byte)255), At(100, 75));     // below the children: the border's blue (y 70..80)
+
+        cts.Cancel();
+        await run;
+    }
+
     private static FrameMessage TakeNonEmptyFrame(System.Collections.Concurrent.BlockingCollection<FrameMessage> frames, Task<PreviewerExitInfo> run)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
