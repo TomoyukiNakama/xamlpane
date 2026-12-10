@@ -110,9 +110,23 @@ namespace XamlPane.Editor
             if (_slots.TryGetValue(slot.Side, out var current) && ReferenceEquals(current, slot)) _slots.Remove(slot.Side);
         }
 
+        /// <summary>The preview of a text view; null when the view has none (preview turned off).</summary>
+        public static PreviewHost? TryGet(ITextView view) =>
+            view.Properties.TryGetProperty(typeof(PreviewHost), out PreviewHost host) ? host : null;
+
+        /// <summary>
+        /// View Designer (Shift+F7): the designer is part of this editor, so switch to the Design view, or back to the
+        /// view used before when it is already shown, the way Shift+F7 toggles a WPF designer and its XAML.
+        /// </summary>
+        public void ToggleDesignView() =>
+            SetDocumentView(_documentView == DocumentView.Design ? _viewBeforeDesign : DocumentView.Design);
+
+        private DocumentView _viewBeforeDesign = DocumentView.Split;
+
         private void SetDocumentView(DocumentView view)
         {
             if (_documentView == view) return;
+            if (view == DocumentView.Design) _viewBeforeDesign = _documentView;
             _documentView = view;
             Apply();
             if (view == DocumentView.Source) _view.VisualElement.Focus();

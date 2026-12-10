@@ -196,10 +196,33 @@ namespace XamlPane.Language
 
         public IOleCommandTarget? Next { get; set; }
 
+        /// <summary>
+        /// F12, F7 (View Code) and Shift+F7 (View Designer). Visual Studio would otherwise answer the last two for the
+        /// project item: View Code does nothing for an .axaml, View Designer opens it again in another editor.
+        /// </summary>
+        private uint _lastCommand;
+        private DateTime _lastCommandUtc;
+
+        /// <summary>
+        /// Visual Studio 2026 executes Go To Definition twice for one F12 (about 70 ms apart): run it once. A second
+        /// View Designer would toggle the view straight back.
+        /// </summary>
+        private bool IsRepeat(uint id)
+        {
+            var now = DateTime.UtcNow;
+            var repeat = id == _lastCommand && (now - _lastCommandUtc).TotalMilliseconds < 300;
+            _lastCommand = id;
+            _lastCommandUtc = now;
+            return repeat;
+        }
+
+        private static bool IsOwnStd97Command(uint id) =>
+            id == (uint)VSConstants.VSStd97CmdID.GotoDefn || id == (uint)VSConstants.VSStd97CmdID.ViewCode || id == (uint)VSConstants.VSStd97CmdID.ViewForm;
+
         public int QueryStatus(ref Guid pguidCmdGroup, uint cCmds, OLECMD[] prgCmds, IntPtr pCmdText)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            if (pguidCmdGroup == VSConstants.GUID_VSStandardCommandSet97 && cCmds == 1 && prgCmds[0].cmdID == (uint)VSConstants.VSStd97CmdID.GotoDefn)
+            if (pguidCmdGroup == VSConstants.GUID_VSStandardCommandSet97 && cCmds == 1 && IsOwnStd97Command(prgCmds[0].cmdID))
             {
                 prgCmds[0].cmdf = (uint)(OLECMDF.OLECMDF_SUPPORTED | OLECMDF.OLECMDF_ENABLED);
                 return VSConstants.S_OK;
@@ -220,9 +243,21 @@ namespace XamlPane.Language
             try
             {
                 if (TraceCommands) TraceCommand(pguidCmdGroup, nCmdID);
+                if (pguidCmdGroup == VSConstants.GUID_VSStandardCommandSet97 && IsOwnStd97Command(nCmdID) && IsRepeat(nCmdID))
+                    return VSConstants.S_OK;
                 if (pguidCmdGroup == VSConstants.GUID_VSStandardCommandSet97 && nCmdID == (uint)VSConstants.VSStd97CmdID.GotoDefn)
                 {
                     GoToDefinition();
+                    return VSConstants.S_OK;
+                }
+                if (pguidCmdGroup == VSConstants.GUID_VSStandardCommandSet97 && nCmdID == (uint)VSConstants.VSStd97CmdID.ViewCode)
+                {
+                    ViewCode();
+                    return VSConstants.S_OK;
+                }
+                if (pguidCmdGroup == VSConstants.GUID_VSStandardCommandSet97 && nCmdID == (uint)VSConstants.VSStd97CmdID.ViewForm)
+                {
+                    ViewDesigner();
                     return VSConstants.S_OK;
                 }
                 if (IsCompletionCommand(pguidCmdGroup, nCmdID))
@@ -377,13 +412,69 @@ namespace XamlPane.Language
             }
 
             var location = DefinitionResolver.Resolve(_language, target);
-            if (location == null)
+            if (location != null)
             {
-                Navigation.SetStatus($"XamlPane: no source for {target.TypeName}{(target.MemberName == null ? "" : "." + target.MemberName)}" +
-                                     (string.IsNullOrEmpty(target.AssemblyName) ? "." : $" (assembly {target.AssemblyName})."));
+                Navigation.GoTo(location.FilePath, location.Offset);
                 return;
             }
-            Navigation.GoTo(location.FilePath, location.Offset);
+
+            // No source in the solution (Avalonia itself, a package): let the C# language service show the type the way
+            // F12 in C# does (metadata or decompiled source).
+            var name = target.TypeName + (target.MemberName == null ? "" : "." + target.MemberName);
+            Navigation.SetStatus($"XamlPane: looking up {name}...");
+            var path = _language.FilePath;
+            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                var found = false;
+                try
+                {
+                    found = await MetadataNavigation.TryGoToAsync(path, target);
+                }
+                catch (Exception ex)
+                {
+                    OutputLog.Write("Go to definition through the C# language service failed: " + ex);
+                }
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                Navigation.SetStatus(found ? "" : $"XamlPane: no definition found for {name}" +
+                                                  (string.IsNullOrEmpty(target.AssemblyName) ? "." : $" (assembly {target.AssemblyName})."));
+            }).FileAndForget("XamlPane/GoToDefinition");
+        }
+
+        /// <summary>View Code (F7): opens the code-behind (X.axaml.cs).</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void ViewCode()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var codeBehind = FindCodeBehind(_language.FilePath);
+            if (codeBehind == null)
+            {
+                Navigation.SetStatus($"XamlPane: {Path.GetFileName(_language.FilePath)} has no code-behind file.");
+                return;
+            }
+            Navigation.OpenDocument(codeBehind, activate: true);
+        }
+
+        internal static string? FindCodeBehind(string xamlPath)
+        {
+            foreach (var extension in new[] { ".cs", ".vb", ".fs" })
+            {
+                if (File.Exists(xamlPath + extension)) return xamlPath + extension;
+            }
+            return null;
+        }
+
+        /// <summary>View Designer (Shift+F7): the designer is this editor's preview, toggle its Design view.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void ViewDesigner()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var preview = XamlPane.Editor.PreviewHost.TryGet(_view);
+            if (preview == null)
+            {
+                Navigation.SetStatus("XamlPane: the preview is turned off for this document.");
+                return;
+            }
+            preview.ToggleDesignView();
         }
     }
 
