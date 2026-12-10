@@ -15,7 +15,7 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 
 [日本語の説明](#日本語)
 
-![XamlPane in Visual Studio 2026: XAML editor, live preview, toolbox and outline](docs/images/overview.png)
+![XamlPane in Visual Studio 2026: toolbox, XAML editor, live preview with the OK button selected, outline](docs/images/overview.png)
 
 ## Features
 
@@ -24,13 +24,16 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 - **Preview ↔ markup**: click an element in the preview to select it and its markup; the element at the caret is
   outlined in the preview. The **Select / Interact** button of the preview chooses what a click does: in *Select*
   the application does not get it (Alt+Click passes one on, to open a tab or a drop-down), in *Interact* it does
-  (Ctrl+Click selects).
+  (Ctrl+Click selects). The outlines carry the element's name; a long one is cut off, and the names can be turned off.
 - **Design in the preview**: drop controls from the toolbox onto the preview; move elements by dragging and resize
   them with handles (Canvas position, order in a StackPanel / WrapPanel / DockPanel, or Margin).
 - **Completion** for elements, properties, attached properties, events, enum values, markup extensions, bindings
   (through `x:DataType`), resources, selectors; namespaces are added automatically. New event handlers are written
   into the code-behind.
 - **Quick info and go to definition**, with pictures for Grid cells, Margin/Padding/CornerRadius, path data and images.
+- **Editor commands in Visual Studio**: F12 also goes into types and members without source in the solution
+  (the framework, packages: metadata or decompiled source, as in C#), F7 opens the code-behind, Shift+F7 toggles
+  the Design view in the same tab.
 - **Diagnostics** (XP001…XP020) with quick fixes, and **refactorings**: extract shared properties into a style,
   move a brush or DataTemplate to the resources, remove redundant values across a document.
 - Document outline, breadcrumbs, toolbox, style indicators, colour swatches, colour schemes for XAML.
@@ -46,9 +49,9 @@ XamlPane previews and edits XAML; it does not create projects. Create your appli
 | ![Completion for properties and events](docs/images/completion.png) | ![Quick info showing the Grid cell of an element](docs/images/quick-info-grid.png) |
 | Completion: properties, attached properties and events with their types | Quick info: the Grid cell an element is placed in |
 | ![XAML error: the preview keeps the last good result and links to the line](docs/images/xaml-error.png) | ![Dark theme variant at a small phone size](docs/images/dark-phone.png) |
-| XAML errors: squiggles, and the preview keeps the last good result with a link to the line | Theme variant and device form factor (Dark, small phone) |
+| XAML errors: squiggles, and the preview keeps the last good result with a link to the line | Theme variant and device form factor (Dark, small phone); the dashed outline is the element at the caret |
 
-Screenshots: Visual Studio 2026 with `samples/SampleApp`.
+Screenshots: XamlPane 0.3.2 in Visual Studio 2026 with `samples/SampleApp`. In the first one the OK button was clicked in the preview (*Select*): its XAML is selected and it has the frame with handles.
 
 ## Requirements
 
@@ -120,8 +123,8 @@ Avalonia® アプリケーション向けの非公式な XAML プレビューア
   [リリース](../../releases/latest)の `.vsix` ファイルから入れられます。
 - **必要なもの**: .NET SDK 8 以降、ビルドできる Avalonia アプリ（Avalonia 12、または .NET / .NET Framework の Avalonia 11。プレビューでの要素の選択は 11.1 以降。Avalonia 12.2 と 11.3 で確認）。
 - **確認している環境**: Windows。言語サーバーと VS Code 拡張は Linux でも確認しています。macOS は未確認です。
-- **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（プレビューのクリックで要素と XAML を選択。ツールバーの Select / Interact で、クリックをアプリに渡すかを切り替え）、プレビュー上での配置・移動・
-  サイズ変更、補完、診断とクイックフィックス、リファクタリング、アウトライン、ツールボックス、配色スキーム、
+- **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（プレビューのクリックで要素と XAML を選択。ツールバーの Select / Interact で、クリックをアプリに渡すかを切り替え。枠の要素名は長いと省略され、非表示にもできます）、プレビュー上での配置・移動・
+  サイズ変更、補完、定義へ移動（Visual Studio では F12 でフレームワークの型へも移動、F7 でコードビハインド、Shift+F7 で Design 表示の切り替え）、診断とクイックフィックス、リファクタリング、アウトライン、ツールボックス、配色スキーム、
   スニペット、項目テンプレート。
 - **プロジェクトの作成**: XamlPane はプロジェクトテンプレートを持ちません。プロジェクトは公式テンプレート
   （`dotnet new install Avalonia.Templates`）で作成し、XamlPane で開いてください。
