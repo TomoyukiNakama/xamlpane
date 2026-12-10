@@ -66,10 +66,13 @@ namespace XamlPane.Editor
         private readonly Canvas _overlay = new Canvas();
         private readonly Rectangle _highlight = new Rectangle { StrokeThickness = 2, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         private readonly Border _highlightLabel = new Border { Padding = new Thickness(4, 1, 4, 1), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
-        private readonly TextBlock _highlightText = new TextBlock { FontSize = 11 };
+        private readonly TextBlock _highlightText = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock _notice = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0), Opacity = 0.85, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 400 };
         private readonly System.Windows.Threading.DispatcherTimer _noticeTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
-        private bool _picking;
+        // Buttons whose press did not go to the application: their release does not either.
+        private readonly HashSet<System.Windows.Input.MouseButton> _notForwarded = new HashSet<System.Windows.Input.MouseButton>();
+        private Button _modeButton = null!;
+        private bool _altClick; // Alt+Click was passed on to the application: letting go of Alt must not open the menu bar
         // The element at the editor's caret (see ShowSourceElement): drawn under the selection, never takes the mouse.
         private readonly Canvas _sourceLayer = new Canvas { IsHitTestVisible = false };
         private IReadOnlyList<Rect> _sourceRects = Array.Empty<Rect>();
@@ -123,6 +126,9 @@ namespace XamlPane.Editor
             toolbar.Children.Add(_orientationButton);
             _swapButton = MakeButton("⇄", "Swap the preview and the text", () => SwapToggleRequested?.Invoke(this, EventArgs.Empty));
             toolbar.Children.Add(_swapButton);
+            _modeButton = MakeButton("", "", () => SetClickMode(ClickMode == PreviewClickMode.Select ? PreviewClickMode.Interact : PreviewClickMode.Select));
+            toolbar.Children.Add(_modeButton);
+            SetClickMode(ClickMode);
             foreach (var combo in new[] { _projectCombo, _zoomCombo, _sizeCombo, _themeCombo })
             {
                 combo.SetResourceReference(StyleProperty, VsResourceKeys.ComboBoxStyleKey);
@@ -244,19 +250,23 @@ namespace XamlPane.Editor
             // --- input forwarding ---
             _image.MouseMove += (_, e) =>
             {
-                // Ctrl+Click goes to the element's source instead of clicking it.
-                _image.Cursor = (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? Cursors.Hand : null;
+                // The hand: the modifier that makes a click do the other thing is down (Interact: Ctrl selects;
+                // Select: Alt clicks the application).
+                var modifier = ClickMode == PreviewClickMode.Interact ? ModifierKeys.Control : ModifierKeys.Alt;
+                _image.Cursor = (Keyboard.Modifiers & modifier) != 0 ? Cursors.Hand : null;
                 SendPointer(e, PointerKind.Moved);
             };
             EnableToolboxDrop("XamlPane.ToolboxControl");
             _image.MouseDown += (_, e) =>
             {
                 _image.Focus();
-                if (e.ChangedButton == System.Windows.Input.MouseButton.Left && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+                var left = e.ChangedButton == System.Windows.Input.MouseButton.Left;
+                var action = RouteClick(left);
+                if (action != PreviewClickAction.Forward)
                 {
                     // Not forwarded to the preview, and neither is the matching button release.
-                    _picking = true;
-                    if (_bitmap != null)
+                    _notForwarded.Add(e.ChangedButton);
+                    if (action == PreviewClickAction.Select && _bitmap != null)
                     {
                         var (x, y) = ToAvaloniaPoint(e);
                         ElementPickRequested?.Invoke(this, new Point(x, y));
@@ -266,7 +276,7 @@ namespace XamlPane.Editor
                 }
                 _image.CaptureMouse();
                 SendPointer(e, PointerKind.Pressed, ToAvalonia(e.ChangedButton));
-                if (e.ChangedButton == System.Windows.Input.MouseButton.Left && _bitmap != null)
+                if (left && _bitmap != null && ClickMode == PreviewClickMode.Interact)
                 {
                     var (x, y) = ToAvaloniaPoint(e);
                     ElementClicked?.Invoke(this, new Point(x, y));
@@ -275,9 +285,8 @@ namespace XamlPane.Editor
             };
             _image.MouseUp += (_, e) =>
             {
-                if (_picking && e.ChangedButton == System.Windows.Input.MouseButton.Left)
+                if (_notForwarded.Remove(e.ChangedButton))
                 {
-                    _picking = false;
                     e.Handled = true;
                     return;
                 }
@@ -286,11 +295,57 @@ namespace XamlPane.Editor
                 e.Handled = true;
             };
             PreviewMouseWheel += OnPreviewMouseWheel;
+            PreviewKeyUp += (_, e) =>
+            {
+                // Letting go of Alt after Alt+Click would put the focus on Visual Studio's menu bar.
+                var key = e.Key == Key.System ? e.SystemKey : e.Key;
+                if (!_altClick || (key != Key.LeftAlt && key != Key.RightAlt)) return;
+                _altClick = false;
+                e.Handled = true;
+            };
 
             SetStatus(PreviewStatus.Idle, null);
         }
 
         public double Zoom { get; private set; } = 1;
+
+        /// <summary>What a click on the preview does (the toolbar button switches it).</summary>
+        public PreviewClickMode ClickMode { get; private set; } = PreviewClickMode.Select;
+
+        public void SetClickMode(PreviewClickMode mode)
+        {
+            ClickMode = mode;
+            _modeButton.Content = mode.ToString();
+            _modeButton.ToolTip = mode == PreviewClickMode.Select
+                ? "Select: a click selects the element and its XAML; drag the selected element to move it, a handle to resize it. " +
+                  "The application does not get the click (Alt+Click: click the application). Click to switch to Interact."
+                : "Interact: a click goes to the application (Ctrl+Click selects the element). Click to switch to Select.";
+            _image.Cursor = null;
+        }
+
+        /// <summary>Whether the outlines show the element's name at their corner.</summary>
+        public bool ShowElementNames
+        {
+            get => _showElementNames;
+            set
+            {
+                if (_showElementNames == value) return;
+                _showElementNames = value;
+                if (!value) _highlightLabel.Visibility = Visibility.Collapsed;
+                else if (_selection != null) _highlightLabel.Visibility = Visibility.Visible;
+                LayoutSourceElement();
+            }
+        }
+
+        private bool _showElementNames = true;
+
+        private PreviewClickAction RouteClick(bool left)
+        {
+            var keys = Keyboard.Modifiers;
+            var action = PreviewClickRouting.Route(ClickMode, left, (keys & ModifierKeys.Control) != 0, (keys & ModifierKeys.Alt) != 0);
+            if (action == PreviewClickAction.Forward && ClickMode == PreviewClickMode.Select) _altClick = true;
+            return action;
+        }
 
         /// <summary>When true, the zoom follows the pane size so the whole design fits.</summary>
         public bool IsFitMode { get; private set; } = true;
@@ -372,10 +427,10 @@ namespace XamlPane.Editor
         public event EventHandler<(int Line, int Position)>? GoToLineRequested;
         public event EventHandler<OutgoingMessage>? InputEvent;
 
-        /// <summary>A plain left click on the preview (also forwarded to the app), in logical coordinates of the previewed content.</summary>
+        /// <summary>Interact: a plain left click on the preview (also forwarded to the app), in logical coordinates of the previewed content.</summary>
         public event EventHandler<Point>? ElementClicked;
 
-        /// <summary>Ctrl+Click on the preview, in logical coordinates of the previewed content.</summary>
+        /// <summary>The element at this point is to be selected (Select: a click; Interact: Ctrl+Click), in logical coordinates of the previewed content.</summary>
         public event EventHandler<Point>? ElementPickRequested;
 
         /// <summary>A toolbox control dropped onto the preview: its type and the point, in logical coordinates.</summary>
@@ -479,9 +534,10 @@ namespace XamlPane.Editor
             _highlight.Height = Math.Max(2, height * Zoom);
             _highlight.Visibility = Visibility.Visible;
             _highlightText.Text = label;
+            _highlightLabel.MaxWidth = LabelMaxWidth(width * Zoom);
             Canvas.SetLeft(_highlightLabel, x * Zoom);
             Canvas.SetTop(_highlightLabel, Math.Max(0, y * Zoom - 18));
-            _highlightLabel.Visibility = Visibility.Visible;
+            _highlightLabel.Visibility = ShowElementNames ? Visibility.Visible : Visibility.Collapsed;
             // It stays selected: its frame can be dragged (move) and has handles (resize).
             _selection = new Rect(x, y, Math.Max(0, width), Math.Max(0, height));
             LayoutSelection();
@@ -530,6 +586,8 @@ namespace XamlPane.Editor
             for (var i = 0; i < _sourceRects.Count; i++)
             {
                 var r = _sourceRects[i];
+                // The selection frame is around the same element: it says it all (and has the name).
+                if (_selection is Rect s && Math.Abs(s.X - r.X) + Math.Abs(s.Y - r.Y) + Math.Abs(s.Width - r.Width) + Math.Abs(s.Height - r.Height) < 1) continue;
                 double left = r.X * Zoom, top = r.Y * Zoom, width = Math.Max(2, r.Width * Zoom), height = Math.Max(2, r.Height * Zoom);
                 var fill = new Rectangle { Width = width, Height = height, Opacity = 0.12 };
                 fill.SetResourceReference(Shape.FillProperty, EnvironmentColors.SystemHighlightBrushKey);
@@ -541,9 +599,9 @@ namespace XamlPane.Editor
                     Canvas.SetTop(shape, top);
                     _sourceLayer.Children.Add(shape);
                 }
-                // No second label when the selection frame (which has its own) is around the same element.
-                if (i > 0 || _sourceLabel.Length == 0 || (_selection is Rect s && Math.Abs(s.X - r.X) + Math.Abs(s.Y - r.Y) + Math.Abs(s.Width - r.Width) + Math.Abs(s.Height - r.Height) < 1)) continue;
-                var label = new Border { Padding = new Thickness(3, 0, 3, 0), Opacity = 0.85, Child = new TextBlock { Text = _sourceLabel, FontSize = 10 } };
+                if (i > 0 || _sourceLabel.Length == 0 || !ShowElementNames) continue;
+                var label = new Border { Padding = new Thickness(3, 0, 3, 0), Opacity = 0.85, MaxWidth = LabelMaxWidth(width),
+                    Child = new TextBlock { Text = _sourceLabel, FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis } };
                 label.SetResourceReference(Border.BackgroundProperty, EnvironmentColors.SystemHighlightBrushKey);
                 ((TextBlock)label.Child).SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.SystemHighlightTextBrushKey);
                 // Above the element, like the selection frame's label; inside its corner when there is no room above.
@@ -552,6 +610,9 @@ namespace XamlPane.Editor
                 _sourceLayer.Children.Add(label);
             }
         }
+
+        /// <summary>A name longer than its element is cut off ("…"), so that it does not cover what is next to it.</summary>
+        private static double LabelMaxWidth(double elementWidth) => Math.Max(80, elementWidth);
 
         // ------------------------------------------------------------------ selected element: move and resize
 
@@ -571,6 +632,7 @@ namespace XamlPane.Editor
         private DragMode _drag;
         private Point _dragStart;         // on the screen, in device pixels: the preview may shift while dragging
         private bool _dragMoved;
+        private PreviewClickAction _dragClick; // what the press does if it turns out to be a click, not a drag
 
         /// <summary>
         /// The selected element was dragged: by (dx, dy) in logical units, dropped at <c>drop</c>; <c>expect</c> is
@@ -598,7 +660,8 @@ namespace XamlPane.Editor
             }
             _selectionBody.MouseLeftButtonDown += (s, e) =>
             {
-                if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && _bitmap != null)
+                _dragClick = RouteClick(true);
+                if (_dragClick == PreviewClickAction.Select && ClickMode == PreviewClickMode.Interact && _bitmap != null)
                 {
                     // Ctrl+Click selects what is under the mouse, also inside the current selection.
                     var (x, y) = ToAvaloniaPoint(e);
@@ -701,17 +764,18 @@ namespace XamlPane.Editor
             e.Handled = true;
             if (!_dragMoved)
             {
-                // A plain click on the selected element goes to the application, as if the frame were not there.
-                if (mode == DragMode.Move)
+                if (mode != DragMode.Move || _bitmap == null) return;
+                var (x, y) = ToAvaloniaPoint(e);
+                if (_dragClick == PreviewClickAction.Select)
                 {
-                    SendPointer(e, PointerKind.Pressed, MouseButton.Left);
-                    SendPointer(e, PointerKind.Released, MouseButton.Left);
-                    if (_bitmap != null)
-                    {
-                        var (x, y) = ToAvaloniaPoint(e);
-                        ElementClicked?.Invoke(this, new Point(x, y));
-                    }
+                    // Select: a click inside the selected element selects what is under the mouse (one of its children).
+                    ElementPickRequested?.Invoke(this, new Point(x, y));
+                    return;
                 }
+                // The click goes to the application, as if the frame were not there.
+                SendPointer(e, PointerKind.Pressed, MouseButton.Left);
+                SendPointer(e, PointerKind.Released, MouseButton.Left);
+                if (ClickMode == PreviewClickMode.Interact) ElementClicked?.Invoke(this, new Point(x, y));
                 return;
             }
             if (mode == DragMode.Move)
@@ -875,11 +939,12 @@ namespace XamlPane.Editor
             return (p.X / Zoom, p.Y / Zoom);
         }
 
-        private static InputModifiers[] GetModifiers()
+        private InputModifiers[] GetModifiers()
         {
             var result = new List<InputModifiers>();
             var keys = Keyboard.Modifiers;
-            if ((keys & ModifierKeys.Alt) != 0) result.Add(InputModifiers.Alt);
+            // Select: Alt is what passes a click on to the application, the application gets a plain click.
+            if ((keys & ModifierKeys.Alt) != 0 && ClickMode == PreviewClickMode.Interact) result.Add(InputModifiers.Alt);
             if ((keys & ModifierKeys.Control) != 0) result.Add(InputModifiers.Control);
             if ((keys & ModifierKeys.Shift) != 0) result.Add(InputModifiers.Shift);
             if ((keys & ModifierKeys.Windows) != 0) result.Add(InputModifiers.Windows);

@@ -10,9 +10,11 @@ connected over a named pipe, no TCP), so what you see is what the framework rend
 
 ## Features
 
-- **Live preview** next to the XAML, updated as you type; clicks and scrolling reach the application. Zoom, theme
-  variant, device form factors with rotation, host application selection, a detachable preview window.
-- **Ctrl+Click** an element in the preview to go to its markup.
+- **Live preview** next to the XAML, updated as you type. Zoom, theme variant, device form factors with rotation,
+  host application selection, a detachable preview window.
+- **Click** an element in the preview to select it and its markup; the element at the caret is outlined in the
+  preview. The **Select / Interact** button of the preview chooses what a click does: in *Select* the application
+  does not get it (Alt+Click passes one on, to open a tab or a drop-down), in *Interact* it does (Ctrl+Click selects).
 - **Design in the preview**: drop controls from the XamlPane Toolbox onto the preview; select an element and drag
   it to move it (Canvas position, order in a StackPanel / WrapPanel / DockPanel, or Margin) or drag its handles to
   resize it.

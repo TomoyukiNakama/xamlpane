@@ -6,7 +6,7 @@ interface FrameParams { uri: string; width: number; height: number; scale: numbe
 interface StatusParams { uri: string; status: string; host?: string; message?: string; line?: number; character?: number; url?: string }
 interface PickResult {
     error?: string; line?: number; character?: number; endLine?: number; endCharacter?: number;
-    type?: string; x?: number; y?: number; width?: number; height?: number;
+    type?: string; name?: string; x?: number; y?: number; width?: number; height?: number;
 }
 interface LocateResult { stale?: boolean; name?: string; rects?: { x: number; y: number; width: number; height: number }[] }
 interface HostItem { path: string; name: string; current: boolean }
@@ -117,7 +117,8 @@ export class PreviewPanel {
         this.theme = config.get<string>('preview.theme') ?? 'None';
         this.panel = vscode.window.createWebviewPanel('xamlpane.preview', this.title(), { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
             { enableScripts: true, retainContextWhenHidden: true });
-        this.panel.webview.html = html(this.panel.webview, this.theme, config.get<string>('preview.defaultZoom') ?? 'fit');
+        this.panel.webview.html = html(this.panel.webview, this.theme, config.get<string>('preview.defaultZoom') ?? 'fit',
+            config.get<string>('preview.click') === 'interact' ? 'interact' : 'select');
         this.panel.webview.onDidReceiveMessage(m => void this.onMessage(m));
         // A selection frame shows where an element was: any other edit of the document makes it stale.
         const edits = vscode.workspace.onDidChangeTextDocument(e => {
@@ -236,6 +237,10 @@ export class PreviewPanel {
         return vscode.workspace.getConfiguration('xamlpane').get<boolean>('preview.syncWithSource') ?? true;
     }
 
+    private get showElementNames(): boolean {
+        return vscode.workspace.getConfiguration('xamlpane').get<boolean>('preview.showElementNames') ?? true;
+    }
+
     private scheduleLocate(reveal: boolean): void {
         this.locateReveal ||= reveal;
         clearTimeout(this.locateTimer);
@@ -265,7 +270,7 @@ export class PreviewPanel {
             this.locateReveal ||= reveal;
             return;
         }
-        void this.panel.webview.postMessage({ type: 'source', rects: result?.rects ?? [], label: result?.name ?? '', reveal });
+        void this.panel.webview.postMessage({ type: 'source', rects: result?.rects ?? [], label: result?.name ?? '', reveal, names: this.showElementNames });
     }
 
     private async onMessage(m: { type: string; [key: string]: unknown }): Promise<void> {
@@ -314,7 +319,7 @@ export class PreviewPanel {
                 }
                 break;
             case 'click': {
-                // A plain click (the application gets it too): select the clicked element's markup, the focus stays here.
+                // Interact: a plain click (the application gets it too) selects the clicked element's markup, the focus stays here.
                 if (!this.syncWithSource) {
                     break;
                 }
@@ -332,7 +337,8 @@ export class PreviewPanel {
                     break;
                 }
                 this.select(result);
-                await this.reveal(result.line, result.character ?? 0, false, result);
+                // Select mode: the focus stays in the preview (Esc deselects), like on a design surface.
+                await this.reveal(result.line, result.character ?? 0, m.keepFocus === true, result);
                 break;
             }
             case 'move':
@@ -348,8 +354,8 @@ export class PreviewPanel {
     /** Shows the selection frame (with its handles) around a picked element. */
     private select(result: PickResult): void {
         void this.panel.webview.postMessage({
-            type: 'highlight', x: result.x, y: result.y, width: result.width, height: result.height, label: result.type,
-            line: result.line, character: result.character ?? 0,
+            type: 'highlight', x: result.x, y: result.y, width: result.width, height: result.height, label: result.name ?? result.type,
+            line: result.line, character: result.character ?? 0, names: this.showElementNames,
         });
     }
 
@@ -414,7 +420,7 @@ export class PreviewPanel {
     }
 }
 
-function html(webview: vscode.Webview, theme: string, defaultZoom: string): string {
+function html(webview: vscode.Webview, theme: string, defaultZoom: string, click: 'select' | 'interact'): string {
     const nonce = Array.from({ length: 32 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 62)]).join('');
     const option = (value: string, label: string, selected: string): string => `<option value="${value}"${value === selected ? ' selected' : ''}>${label}</option>`;
     const zooms = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -444,10 +450,10 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   #highlight .s { bottom: -6px; left: calc(50% - 4px); cursor: ns-resize; }
   #highlight .se { right: -6px; bottom: -6px; cursor: nwse-resize; }
   #ghost { position: absolute; border: 1px dashed var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 15%, transparent); pointer-events: none; display: none; box-sizing: border-box; }
-  #highlight span { position: absolute; left: -2px; top: -18px; background: var(--vscode-focusBorder); color: var(--vscode-button-foreground); font-size: 11px; padding: 0 4px; white-space: nowrap; }
+  #highlight span { position: absolute; left: -2px; top: -18px; background: var(--vscode-focusBorder); color: var(--vscode-button-foreground); font-size: 11px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
   #source { position: absolute; left: 0; top: 0; pointer-events: none; }
   #source div { position: absolute; box-sizing: border-box; border: 1px dashed var(--vscode-focusBorder); background: color-mix(in srgb, var(--vscode-focusBorder) 12%, transparent); }
-  #source span { position: absolute; left: -1px; top: -15px; background: var(--vscode-focusBorder); color: var(--vscode-button-foreground); font-size: 10px; padding: 0 3px; white-space: nowrap; opacity: .85; }
+  #source span { position: absolute; left: -1px; top: -15px; background: var(--vscode-focusBorder); color: var(--vscode-button-foreground); font-size: 10px; padding: 0 3px; white-space: nowrap; opacity: .85; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
   #placeholder { margin: auto; padding: 16px; text-align: center; opacity: .8; white-space: pre-wrap; }
   #placeholder a, #error a { color: var(--vscode-textLink-foreground); cursor: pointer; }
   #error { display: none; border-top: 1px solid var(--vscode-panel-border); padding: 6px 8px; white-space: pre-wrap; max-height: 30%; overflow: auto; color: var(--vscode-errorForeground); }
@@ -460,6 +466,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   <div id="toolbar">
     <span id="dot"></span><span id="status">Starting…</span>
     <select id="host" title="Application that hosts the preview" hidden></select>
+    <button id="mode"></button>
     <select id="zoom" title="Zoom (Ctrl+Wheel)">
       ${option('fit', 'Fit', zoom)}${zooms.map(z => option(String(z), `${z * 100}%`, zoom)).join('')}
     </select>
@@ -598,10 +605,12 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
     } else if (m.type === 'highlight') {
       // The selected element: its frame stays, with handles, until Esc or another edit of the document.
       selection = { x: m.x, y: m.y, width: m.width, height: m.height, label: m.label || '', line: m.line, character: m.character };
+      names = m.names !== false;
       showSelection();
     } else if (m.type === 'source') {
       // The element at the editor's caret (several rectangles for an item template).
       source = { rects: m.rects || [], label: m.label || '' };
+      names = m.names !== false;
       showSource(!!m.reveal);
     } else if (m.type === 'deselect') {
       selection = null;
@@ -635,12 +644,41 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   }
   function modifiers(e) {
     const m = [];
-    if (e.altKey) m.push('Alt'); if (e.ctrlKey) m.push('Control'); if (e.shiftKey) m.push('Shift'); if (e.metaKey) m.push('Windows');
+    // Select: Alt is what passes a click on to the application, the application gets a plain click.
+    if (e.altKey && mode === 'interact') m.push('Alt'); if (e.ctrlKey) m.push('Control'); if (e.shiftKey) m.push('Shift'); if (e.metaKey) m.push('Windows');
     if (e.buttons & 1) m.push('LeftMouseButton'); if (e.buttons & 2) m.push('RightMouseButton'); if (e.buttons & 4) m.push('MiddleMouseButton');
     return m;
   }
   const buttons = ['Left', 'Middle', 'Right'];
-  let picking = false, lastMove = 0, armed = false, placing = false;
+  let lastMove = 0, armed = false, placing = false;
+  const notForwarded = new Set();   // buttons whose press did not go to the application: their release does not either
+
+  // ---- what a click does: 'select' (the element and its markup; Alt+Click clicks the application) or 'interact'
+  // (the application gets it; Ctrl+Click selects). The same table as PreviewClickRouting.Route (src/XamlPane.Previewer).
+  let mode = '${click}';
+  let names = true;                 // the outlines show the element's name
+  function route(left, ctrl, alt) {
+    if (mode === 'interact') return left && ctrl ? 'select' : 'forward';
+    if (alt) return 'forward';
+    return left ? 'select' : 'ignore';
+  }
+  function showMode() {
+    const b = $('mode');
+    b.textContent = mode === 'select' ? 'Select' : 'Interact';
+    b.title = mode === 'select'
+      ? 'Select: a click selects the element and its markup; drag the selected element to move it, a handle to resize it. The application does not get the click (Alt+Click: click the application). Click to switch to Interact.'
+      : 'Interact: a click goes to the application (Ctrl+Click selects the element). Click to switch to Select.';
+  }
+  $('mode').onclick = () => { mode = mode === 'select' ? 'interact' : 'select'; showMode(); };
+  showMode();
+  // A name longer than its element is cut off, and it goes inside the corner when there is no room above.
+  function label(span, text, r, above) {
+    span.textContent = text;
+    span.style.maxWidth = Math.max(80, r.width * zoom) + 'px';
+    if (r.y * zoom < above) span.style.top = '0';
+    else span.style.removeProperty('top');
+    span.style.display = names && text ? '' : 'none';
+  }
 
   // ---- the element at the editor's caret
   let source = { rects: [], label: '' };
@@ -648,13 +686,14 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
     const layer = $('source');
     layer.textContent = '';
     source.rects.forEach((r, i) => {
+      // The selection frame is around the same element: it says it all (and has the name).
+      if (selection && Math.abs(selection.x - r.x) + Math.abs(selection.y - r.y) + Math.abs(selection.width - r.width) + Math.abs(selection.height - r.height) < 1) return;
       const d = document.createElement('div');
       d.style.left = (r.x * zoom) + 'px'; d.style.top = (r.y * zoom) + 'px';
       d.style.width = Math.max(2, r.width * zoom) + 'px'; d.style.height = Math.max(2, r.height * zoom) + 'px';
-      const same = selection && Math.abs(selection.x - r.x) + Math.abs(selection.y - r.y) + Math.abs(selection.width - r.width) + Math.abs(selection.height - r.height) < 1;
-      if (i === 0 && source.label && !same) {
+      if (i === 0 && source.label) {
         const s = document.createElement('span');
-        s.textContent = source.label + (source.rects.length > 1 ? ' \u00d7' + source.rects.length : '');
+        label(s, source.label + (source.rects.length > 1 ? ' \u00d7' + source.rects.length : ''), r, 15);
         d.appendChild(s);
       }
       layer.appendChild(d);
@@ -675,7 +714,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
     showSource(false);
     if (!selection) { box.style.display = 'none'; return; }
     place(box, selection);
-    box.firstElementChild.textContent = selection.label;
+    label(box.firstElementChild, selection.label, selection, 18);
     box.style.display = 'block';
   }
   function dragged(e, drag) {
@@ -690,7 +729,8 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
   box.addEventListener('mousedown', e => {
     if (e.button !== 0 || !selection) return;
     if (armed) { const p = point(e); disarm(false); vscode.postMessage({ type: 'place', x: p.x, y: p.y }); e.preventDefault(); return; }
-    if (e.ctrlKey || e.metaKey) {
+    const click = route(true, e.ctrlKey || e.metaKey, e.altKey);
+    if (click === 'select' && mode === 'interact') {
       // Ctrl+Click selects what is under the mouse, also inside the current selection.
       const p = point(e);
       vscode.postMessage({ type: 'pick', x: p.x, y: p.y });
@@ -698,7 +738,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
       return;
     }
     const handle = e.target.tagName === 'I' ? e.target.className : 'move';
-    drag = { mode: handle, startX: e.clientX, startY: e.clientY, moved: false };
+    drag = { mode: handle, startX: e.clientX, startY: e.clientY, moved: false, click };
     e.preventDefault();
   });
   window.addEventListener('mousemove', e => {
@@ -714,12 +754,16 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
     drag = null;
     ghost.style.display = 'none';
     if (!current.moved) {
-      // A plain click on the selected element goes to the application, as if the frame were not there.
-      if (current.mode === 'move') {
-        input('down', e, { button: 'Left' }); input('up', e, { button: 'Left' });
-        const p = point(e);
-        vscode.postMessage({ type: 'click', x: p.x, y: p.y });
+      if (current.mode !== 'move') return;
+      const p = point(e);
+      if (current.click === 'select') {
+        // Select: a click inside the selected element selects what is under the mouse (one of its children).
+        vscode.postMessage({ type: 'pick', x: p.x, y: p.y, keepFocus: true });
+        return;
       }
+      // The click goes to the application, as if the frame were not there.
+      input('down', e, { button: 'Left' }); input('up', e, { button: 'Left' });
+      if (mode === 'interact') vscode.postMessage({ type: 'click', x: p.x, y: p.y });
       return;
     }
     const r = dragged(e, current);
@@ -751,7 +795,8 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
     vscode.postMessage({ type: 'input', event: Object.assign({ kind, modifiers: modifiers(e) }, point(e), extra || {}) });
   }
   canvas.addEventListener('mousemove', e => {
-    document.body.classList.toggle('ctrl', e.ctrlKey || e.metaKey);
+    // The pointer cursor: the modifier that makes a click do the other thing is down.
+    document.body.classList.toggle('ctrl', mode === 'interact' ? e.ctrlKey || e.metaKey : e.altKey);
     const now = Date.now();
     if (now - lastMove < 30) return;   // don't flood the server
     lastMove = now;
@@ -767,19 +812,22 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string): stri
       e.preventDefault();
       return;
     }
-    if (e.button === 0 && (e.ctrlKey || e.metaKey)) {
-      // Ctrl+Click goes to the element's markup instead of clicking it.
-      picking = true;
-      const p = point(e);
-      vscode.postMessage({ type: 'pick', x: p.x, y: p.y });
+    const action = route(e.button === 0, e.ctrlKey || e.metaKey, e.altKey);
+    if (action !== 'forward') {
+      // Not forwarded to the application, and neither is the matching button release.
+      notForwarded.add(e.button);
+      if (action === 'select') {
+        const p = point(e);
+        vscode.postMessage({ type: 'pick', x: p.x, y: p.y, keepFocus: mode === 'select' });
+      }
       e.preventDefault();
       return;
     }
     input('down', e, { button: buttons[e.button] || 'Left' });
-    if (e.button === 0) { const p = point(e); vscode.postMessage({ type: 'click', x: p.x, y: p.y }); }
+    if (e.button === 0 && mode === 'interact') { const p = point(e); vscode.postMessage({ type: 'click', x: p.x, y: p.y }); }
   });
   canvas.addEventListener('mouseup', e => {
-    if (picking && e.button === 0) { picking = false; return; }
+    if (notForwarded.delete(e.button)) return;
     if (placing && e.button === 0) { placing = false; return; }
     input('up', e, { button: buttons[e.button] || 'Left' });
   });

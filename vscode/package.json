@@ -201,6 +201,24 @@
           "default": true,
           "description": "Clicking an element in the preview selects its XAML in the editor, and the element at the caret is outlined in the preview."
         },
+        "xamlpane.preview.click": {
+          "type": "string",
+          "enum": [
+            "select",
+            "interact"
+          ],
+          "default": "select",
+          "enumDescriptions": [
+            "A click selects the element and its XAML, and the selected element can be moved and resized. The application does not get the click; Alt+Click passes one on (to open a tab, a drop-down...).",
+            "A click goes to the application. Ctrl+Click selects the element."
+          ],
+          "description": "What a click on the preview does when a preview is opened. The Select / Interact button in the preview's toolbar switches it."
+        },
+        "xamlpane.preview.showElementNames": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the element's name at the corner of the outlines in the preview (the selected element and the element at the caret)."
+        },
         "xamlpane.preview.defaultZoom": {
           "type": "string",
           "enum": [

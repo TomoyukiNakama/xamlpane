@@ -19,9 +19,12 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 
 ## Features
 
-- **Live preview** next to the XAML, updated as you type; pointer input is forwarded to the application.
-  Zoom, theme variant, device form factors with rotation, host application selection, detachable (Visual Studio).
-- **Preview ↔ markup**: Ctrl+Click an element in the preview to go to its markup.
+- **Live preview** next to the XAML, updated as you type. Zoom, theme variant, device form factors with rotation,
+  host application selection, detachable (Visual Studio).
+- **Preview ↔ markup**: click an element in the preview to select it and its markup; the element at the caret is
+  outlined in the preview. The **Select / Interact** button of the preview chooses what a click does: in *Select*
+  the application does not get it (Alt+Click passes one on, to open a tab or a drop-down), in *Interact* it does
+  (Ctrl+Click selects).
 - **Design in the preview**: drop controls from the toolbox onto the preview; move elements by dragging and resize
   them with handles (Canvas position, order in a StackPanel / WrapPanel / DockPanel, or Margin).
 - **Completion** for elements, properties, attached properties, events, enum values, markup extensions, bindings
@@ -50,8 +53,8 @@ Screenshots: Visual Studio 2026 with `samples/SampleApp`.
 ## Requirements
 
 - The .NET SDK (8 or later) on `PATH`.
-- An Avalonia application that builds: Avalonia 12, or Avalonia 11 on .NET or .NET Framework (Ctrl+Click needs 11.1
-  or later). Developed and tested with Avalonia 12.2 and 11.3.
+- An Avalonia application that builds: Avalonia 12, or Avalonia 11 on .NET or .NET Framework (selecting
+  elements in the preview needs 11.1 or later). Developed and tested with Avalonia 12.2 and 11.3.
 - Visual Studio 2022 (17.x) or 2026 (18.x) on Windows, or VS Code 1.85 or later.
 
 Tested on Windows; the language server and the VS Code extension are also tested on Linux. **macOS has not been
@@ -115,9 +118,9 @@ Avalonia® アプリケーション向けの非公式な XAML プレビューア
 
 - **インストール**: 改名に伴い Marketplace からはいったん取り下げています（XamlPane として再公開予定）。それまでは
   [リリース](../../releases/latest)の `.vsix` ファイルから入れられます。
-- **必要なもの**: .NET SDK 8 以降、ビルドできる Avalonia アプリ（Avalonia 12、または .NET / .NET Framework の Avalonia 11。Ctrl+クリックは 11.1 以降。Avalonia 12.2 と 11.3 で確認）。
+- **必要なもの**: .NET SDK 8 以降、ビルドできる Avalonia アプリ（Avalonia 12、または .NET / .NET Framework の Avalonia 11。プレビューでの要素の選択は 11.1 以降。Avalonia 12.2 と 11.3 で確認）。
 - **確認している環境**: Windows。言語サーバーと VS Code 拡張は Linux でも確認しています。macOS は未確認です。
-- **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（Ctrl+クリック）、プレビュー上での配置・移動・
+- **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（プレビューのクリックで要素と XAML を選択。ツールバーの Select / Interact で、クリックをアプリに渡すかを切り替え）、プレビュー上での配置・移動・
   サイズ変更、補完、診断とクイックフィックス、リファクタリング、アウトライン、ツールボックス、配色スキーム、
   スニペット、項目テンプレート。
 - **プロジェクトの作成**: XamlPane はプロジェクトテンプレートを持ちません。プロジェクトは公式テンプレート

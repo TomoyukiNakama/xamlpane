@@ -400,6 +400,7 @@ public class ServerTests
         var buttonXaml = text.Substring(buttonStart, buttonEnd - buttonStart);
         _out.WriteLine("picked element: " + buttonXaml);
         Assert.StartsWith("<Button x:Name=\"OkButton\"", buttonXaml);
+        Assert.Equal("Button", button["name"]!.GetValue<string>());   // the element as the XAML has it: the label of the selection frame
         Assert.True(buttonXaml.EndsWith("/>", StringComparison.Ordinal) || buttonXaml.EndsWith("</Button>", StringComparison.Ordinal), buttonXaml);
 
         // Source -> preview: where the element at a caret position is shown.

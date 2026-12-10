@@ -16,8 +16,8 @@ namespace XamlPane.Server;
 /// → <c>{edit, message, newOffset, kind}</c> or <c>{error}</c> (the element whose start tag is at line/character, as
 /// "pick" returned it, dragged in the preview: see XamlLanguageService.CreateMove / CreateResize),
 /// <c>build {uri}</c> (builds the host application; the preview restarts when its output changes) and
-/// <c>pick {uri, x, y}</c> → <c>{line, character, endLine?, endCharacter?, type, x, y, width, height}</c> (end: after the
-/// whole element, not for the root) and
+/// <c>pick {uri, x, y}</c> → <c>{line, character, endLine?, endCharacter?, type, name?, x, y, width, height}</c> (end: after the
+/// whole element, not for the root; name: the element as the XAML has it, type: the control's type) and
 /// <c>locate {uri, line, character}</c> → <c>{name, rects: [{x, y, width, height}]}</c>, <c>{stale: true}</c> (the
 /// preview does not show this text yet) or <c>{}</c> (where the element at that position is shown in the preview).
 /// Notifications (server → client): <c>avalonia/preview/status {uri, status, host?, message?, line?, character?}</c> and
@@ -673,6 +673,7 @@ internal sealed class PreviewManager : IDisposable
             };
             // The whole element, for selecting it in the editor (the root only gets the caret).
             var node = DocumentOf(map).FindElementStartingAt(offset.Value);
+            if (node != null) picked["name"] = node.Name;
             if (node != null && node.Parent != null && node.End > node.Start)
             {
                 var (endLine, endCharacter) = Positions.At(map.Original, node.End);

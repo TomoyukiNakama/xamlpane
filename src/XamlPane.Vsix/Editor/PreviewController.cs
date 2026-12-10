@@ -97,6 +97,8 @@ namespace XamlPane.Editor
             _theme = Options.DefaultTheme;
             _pane.SetTheme(_theme);
             _pane.SetZoomPreset(Options.DefaultZoom);
+            _pane.SetClickMode(Options.ClickInPreview);
+            _pane.ShowElementNames = Options.ShowElementNames;
 
             _editThrottle = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = XamlEditThrottling };
             _editThrottle.Tick += (_, __) =>
@@ -586,7 +588,8 @@ namespace XamlPane.Editor
                 if (_sentMap.ToOriginalOffset(hit.Line, hit.Column) is int found && found == moved.GetPosition(_view.TextBuffer.CurrentSnapshot))
                 {
                     _selectedElement = moved;
-                    _pane.HighlightElement(hit.X, hit.Y, hit.Width, hit.Height, hit.TypeName);
+                    _pane.ShowElementNames = Options.ShowElementNames;
+                    _pane.HighlightElement(hit.X, hit.Y, hit.Width, hit.Height, ElementName(found, hit));
                     return;
                 }
             }
@@ -745,7 +748,14 @@ namespace XamlPane.Editor
             if (placement.NewElementOffset >= 0 && placement.NewElementOffset <= current.Length) MoveCaret(new SnapshotPoint(current, placement.NewElementOffset));
         }
 
-        /// <summary>Ctrl+Click in the preview: moves the caret to the start tag of the element under the mouse.</summary>
+        /// <summary>The name of the element as the XAML has it (what the caret's outline shows too); the control's type if it can't be told.</summary>
+        private string ElementName(int tagStart, ElementHit hit) => SentDocument?.FindElementStartingAt(tagStart)?.Name ?? hit.TypeName;
+
+        /// <summary>
+        /// The element under the mouse is selected in the preview (Select: a click; Interact: Ctrl+Click): it gets the
+        /// selection frame and its XAML is selected. The keyboard focus goes to the editor for Ctrl+Click only: in
+        /// Select mode it stays in the preview (Esc deselects), like on a design surface.
+        /// </summary>
         private async Task PickElementAsync(double x, double y)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -776,15 +786,16 @@ namespace XamlPane.Editor
                 return;
             }
 
-            _pane.HighlightElement(hit.X, hit.Y, hit.Width, hit.Height, hit.TypeName);
+            _pane.ShowElementNames = Options.ShowElementNames;
+            _pane.HighlightElement(hit.X, hit.Y, hit.Width, hit.Height, ElementName(offset.Value, hit));
             // The document may have changed since it was sent: track the position into the current text.
             var point = sentSnapshot.CreateTrackingPoint(offset.Value, PointTrackingMode.Negative)
                 .GetPoint(_view.TextBuffer.CurrentSnapshot);
             _selectedElement = point.Snapshot.CreateTrackingPoint(point.Position, PointTrackingMode.Negative);
-            SelectElementInEditor(sentSnapshot, offset.Value, focus: true);
+            SelectElementInEditor(sentSnapshot, offset.Value, focus: _pane.ClickMode == PreviewClickMode.Interact);
         }
 
-        /// <summary>A plain click in the preview (the app gets it too): selects the clicked element's XAML, the focus stays.</summary>
+        /// <summary>Interact: a plain click in the preview (the app gets it too) selects the clicked element's XAML, the focus stays.</summary>
         private async Task SelectClickedElementAsync(double x, double y)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
@@ -872,6 +883,7 @@ namespace XamlPane.Editor
             }
             var label = chain[result.Index].Name + (result.Elements.Count > 1 ? $" ×{result.Elements.Count}" : "");
             var rects = result.Elements.Select(h => new System.Windows.Rect(h.X, h.Y, Math.Max(0, h.Width), Math.Max(0, h.Height))).ToList();
+            _pane.ShowElementNames = Options.ShowElementNames;
             _pane.ShowSourceElement(rects, label, reveal);
         }
 

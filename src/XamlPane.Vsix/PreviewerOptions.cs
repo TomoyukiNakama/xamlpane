@@ -109,6 +109,19 @@ namespace XamlPane
         public bool SyncPreviewWithSource { get; set; } = true;
 
         [Category("Editor")]
+        [DisplayName("Click in preview")]
+        [Description("Select: a click on the preview selects the element and its XAML, and the selected element can be moved and resized; the application does not get the click (Alt+Click passes one on, e.g. to open a tab). " +
+                     "Interact: a click goes to the application, Ctrl+Click selects. The button in the preview's toolbar switches for the open document; this is what newly opened documents start with.")]
+        [DefaultValue(PreviewClickMode.Select)]
+        public PreviewClickMode ClickInPreview { get; set; } = PreviewClickMode.Select;
+
+        [Category("Editor")]
+        [DisplayName("Show element names in the preview")]
+        [Description("Show the element's name at the corner of the outlines in the preview (the selected element and the element at the caret).")]
+        [DefaultValue(true)]
+        public bool ShowElementNames { get; set; } = true;
+
+        [Category("Editor")]
         [DisplayName("XAML colour scheme")]
         [Description("Colours of XAML documents. Editor: the colours of Visual Studio's WPF XAML editor as set in Fonts and Colors (\"XAML Name\", \"XAML Attribute\"...). Detailed: elements, properties, attached properties, " +
                      "events and directives each in their own colour. Classic: fixed colours like Visual Studio's XAML editor defaults.")]

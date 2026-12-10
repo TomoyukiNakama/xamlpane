@@ -24,8 +24,11 @@ Developed and tested with Avalonia 12.2 on Windows and Linux; macOS has not been
 ## Features
 
 - Live preview beside the editor (`XamlPane: Show Preview`, or the button in the editor title bar): rendered by the
-  Avalonia framework your application uses (in XamlPane's own preview host, no TCP), updated as you type; pointer input is forwarded; Ctrl+Click (Cmd+Click)
-  an element to go to its markup; XAML errors with a link to the line. Toolbar: host application (when several can
+  Avalonia framework your application uses (in XamlPane's own preview host, no TCP), updated as you type; XAML errors with a link to the line.
+  Click an element to select it and its markup; the element at the caret is outlined in the preview. The
+  Select / Interact button chooses what a click does: in Select the application does not get it (Alt+Click passes
+  one on, to open a tab or a drop-down), in Interact it does (Ctrl+Click / Cmd+Click selects); the setting
+  `xamlpane.preview.click` is what a new preview starts with. Toolbar: host application (when several can
   host the document), zoom (also Ctrl+Wheel), theme variant, form factor (phone, tablet, 720p ...) with rotation.
 - Completion, hover, go to definition, diagnostics (XP001...) with quick fixes, refactorings, outline/breadcrumbs,
   colour swatches, markup-extension colouring, new event handlers in the code-behind.
@@ -34,7 +37,7 @@ Developed and tested with Avalonia 12.2 on Windows and Linux; macOS has not been
   `XamlPane: Insert Control...` does the same from the keyboard.
   Drag an item into the editor, or use its "Place in Preview" button and then click in the preview: the control is
   added to the panel under that point, right after the element that was clicked.
-- Move and resize in the preview: Ctrl+Click selects an element (a frame with handles; Esc deselects). Drag a handle
+- Move and resize in the preview: the selected element has a frame with handles (Esc deselects). Drag a handle
   to set its Width / Height; drag the frame to move it: Canvas.Left/Top in a Canvas, another place among its
   siblings in a StackPanel / WrapPanel / DockPanel (drop it onto the sibling), its Margin anywhere else.
 - Tooltips show pictures: the Grid cell of Grid.Row/Column, the sides of a Margin/Padding/CornerRadius, path data, images.
