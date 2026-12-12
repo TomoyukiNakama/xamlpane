@@ -116,11 +116,12 @@ namespace XamlPane.PreviewHost
             return null;
         }
 
-        private static bool IsLayer(Visual visual)
-        {
-            var name = visual.GetType().Name;
-            return name.EndsWith("OverlayLayer", StringComparison.Ordinal) || name == "AdornerLayer";
-        }
+        /// <summary>
+        /// A layer the window puts over its content (VisualLayerManager): AdornerLayer, OverlayLayer, ChromeOverlayLayer,
+        /// LightDismissOverlayLayer and TextSelectorLayer. The last one only exists once a TextBox has had the focus and
+        /// then covers the whole window (GitHub issue #6: after a click on a TextBox every hit was "the root").
+        /// </summary>
+        private static bool IsLayer(Visual visual) => visual.GetType().Name.EndsWith("Layer", StringComparison.Ordinal);
 
         /// <summary>
         /// Geometric hit test: unlike input hit testing it also finds elements without a background (panels, text) and
