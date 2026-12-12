@@ -528,7 +528,19 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
     canvas.style.height = (logical.height * zoom) + 'px';
   }
 
-  function setZoom(value) {
+  let anchor = null;       // where Ctrl+Wheel zooms: the mouse position and the point of the content under it
+
+  // at: the point (client coordinates) that stays in place; without it, the middle of the visible area.
+  function setZoom(value, at) {
+    const area = surface.getBoundingClientRect();
+    const x = at ? at.x : area.left + surface.clientWidth / 2, y = at ? at.y : area.top + surface.clientHeight / 2;
+    // The mouse has not moved since the last step: still the same content point, even if it could not be kept in
+    // place so far (the design is centered as long as there is nothing to scroll).
+    if (!at || !anchor || Math.hypot(anchor.x - x, anchor.y - y) >= 3) {
+      const r = canvas.getBoundingClientRect();
+      // Content units, not a fraction: the host cuts very large frames off, which changes the size of the canvas.
+      anchor = logical && r.width && r.height ? { x, y, cx: (x - r.left) * logical.width / r.width, cy: (y - r.top) * logical.height / r.height } : null;
+    }
     // A zoom level that is not in the list (Ctrl+Wheel) gets its own, temporary entry.
     const select = $('zoom');
     const custom = select.querySelector('option[data-custom]');
@@ -545,6 +557,11 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
     select.value = String(value);
     if (fit) updateFit(); else sendOptions();
     layout();
+    if (fit) anchor = null;
+    if (!anchor || !logical) return;
+    const r = canvas.getBoundingClientRect();
+    surface.scrollLeft += r.left + anchor.cx * zoom - anchor.x;
+    surface.scrollTop += r.top + anchor.cy * zoom - anchor.y;
   }
 
   function setSize(index, rotate) {
@@ -697,7 +714,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
         d.appendChild(s);
       }
       layer.appendChild(d);
-      if (i === 0 && reveal) d.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (i === 0 && reveal) { anchor = null; d.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     });
   }
 
@@ -831,12 +848,13 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
     if (placing && e.button === 0) { placing = false; return; }
     input('up', e, { button: buttons[e.button] || 'Left' });
   });
+  surface.addEventListener('mousedown', () => anchor = null, true); // perhaps the scroll bar: the next zoom starts afresh
   // Ctrl+Wheel zooms (anywhere in the preview area); a plain wheel over the design scrolls its content.
   surface.addEventListener('wheel', e => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       const next = Math.max(0.1, Math.min(8, Math.round(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1) * 100) / 100));
-      if (next !== zoom) setZoom(next);
+      if (next !== zoom) setZoom(next, { x: e.clientX, y: e.clientY });
       return;
     }
     if (e.target !== canvas) return;

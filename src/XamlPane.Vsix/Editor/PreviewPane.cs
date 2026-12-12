@@ -93,6 +93,9 @@ namespace XamlPane.Editor
         private readonly ScrollViewer _scroller;
         private WriteableBitmap? _bitmap;
         private Size? _logicalSize; // size of the previewed content in Avalonia units
+        private double _shownZoom = 1; // zoom of the displayed frame; differs from Zoom until the host has rendered the new one
+        private (Point Content, Point Viewport)? _zoomAnchor; // content point to keep at a place of the scroll viewer while zooming
+        private bool _zoomAnchorPending; // the frame at the new zoom has not arrived yet
         private bool _updatingCombos;
         private (int Line, int Position)? _errorLocation;
 
@@ -219,6 +222,7 @@ namespace XamlPane.Editor
                 RaiseDesignSize();
             };
             scroller.SizeChanged += (_, __) => UpdateFitZoom();
+            scroller.PreviewMouseDown += (_, __) => _zoomAnchor = null; // perhaps the scroll bar: the next zoom starts afresh
             _themeCombo.ItemsSource = Enum.GetValues(typeof(PreviewerTheme)).Cast<PreviewerTheme>()
                 .Select(t => new ComboItem<PreviewerTheme>(t, t == PreviewerTheme.None ? "Theme" : t.ToString())).ToList();
             SetFitMode();
@@ -518,11 +522,15 @@ namespace XamlPane.Editor
         }
 
         /// <summary>Sets an explicit zoom level (leaves fit mode).</summary>
-        public void SetZoom(double zoom)
+        public void SetZoom(double zoom) => SetZoom(zoom, null);
+
+        /// <param name="zoom">The zoom level.</param>
+        /// <param name="center">The point (of the scroll viewer) that stays in place; null: the middle of the visible area.</param>
+        private void SetZoom(double zoom, Point? center)
         {
             IsFitMode = false;
             SelectZoomItem(zoom);
-            ApplyZoom(zoom);
+            ApplyZoom(zoom, center);
         }
 
         /// <summary>Briefly outlines an element (logical coordinates of the previewed content).</summary>
@@ -569,6 +577,7 @@ namespace XamlPane.Editor
             if (reveal && rects.Count > 0 && _bitmap != null)
             {
                 var r = rects[0];
+                _zoomAnchor = null; // scrolled elsewhere
                 _overlay.BringIntoView(new Rect(r.X * Zoom, r.Y * Zoom, Math.Max(2, r.Width * Zoom), Math.Max(2, r.Height * Zoom)));
             }
         }
@@ -798,9 +807,23 @@ namespace XamlPane.Editor
             _noticeTimer.Start();
         }
 
-        private void ApplyZoom(double zoom)
+        private void ApplyZoom(double zoom, Point? center = null)
         {
+            if (IsFitMode) _zoomAnchor = null;
             if (Math.Abs(zoom - Zoom) < 0.001) return;
+            if (!IsFitMode && _bitmap != null)
+            {
+                // The image only changes size when the host has rendered at the new zoom: RenderFrame scrolls.
+                var viewport = center ?? new Point(_scroller.ViewportWidth / 2, _scroller.ViewportHeight / 2);
+                // The mouse has not moved since the last step: still the same content point, even if it could not be
+                // kept in place so far (the image is centered as long as there is nothing to scroll).
+                if (!(center != null && _zoomAnchor is { } last && (last.Viewport - viewport).Length < 3))
+                {
+                    var p = _scroller.TranslatePoint(viewport, _image);
+                    _zoomAnchor = (new Point(p.X / _shownZoom, p.Y / _shownZoom), viewport);
+                }
+                _zoomAnchorPending = true;
+            }
             Zoom = zoom;
             ClearHighlight();
             LayoutSourceElement();
@@ -885,6 +908,22 @@ namespace XamlPane.Editor
             UpdateFitZoom();
             _placeholder.Visibility = Visibility.Collapsed;
             _image.Visibility = Visibility.Visible;
+            _shownZoom = renderDpi / dpi;
+            ScrollToZoomAnchor();
+        }
+
+        /// <summary>Scrolls so that the point that was zoomed at is where it was before (as far as there is room to scroll).</summary>
+        private void ScrollToZoomAnchor()
+        {
+            if (!_zoomAnchorPending || !(_zoomAnchor is { } anchor)) return;
+            _scroller.UpdateLayout(); // the new image size
+            var now = _image.TranslatePoint(new Point(anchor.Content.X * _shownZoom, anchor.Content.Y * _shownZoom), _scroller);
+            // Whole device pixels keep the image crisp.
+            var pixel = 96.0 / MonitorDpi;
+            _scroller.ScrollToHorizontalOffset(Math.Round((_scroller.HorizontalOffset + now.X - anchor.Viewport.X) / pixel) * pixel);
+            _scroller.ScrollToVerticalOffset(Math.Round((_scroller.VerticalOffset + now.Y - anchor.Viewport.Y) / pixel) * pixel);
+            // Fast wheel turns: frames of the zoom levels in between arrive first.
+            if (Math.Abs(_shownZoom - Zoom) < 0.005) _zoomAnchorPending = false;
         }
 
         protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -900,7 +939,7 @@ namespace XamlPane.Editor
                 var index = Array.FindIndex(ZoomLevels, z => z >= Zoom - 0.001);
                 if (index < 0) index = ZoomLevels.Length - 1;
                 index = Math.Max(0, Math.Min(ZoomLevels.Length - 1, index + (e.Delta > 0 ? 1 : -1)));
-                SetZoom(ZoomLevels[index]);
+                SetZoom(ZoomLevels[index], e.GetPosition(_scroller));
                 e.Handled = true;
                 return;
             }
