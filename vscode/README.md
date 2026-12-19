@@ -30,6 +30,12 @@ Developed and tested with Avalonia 12.2 on Windows and Linux; macOS has not been
   one on, to open a tab or a drop-down), in Interact it does (Ctrl+Click / Cmd+Click selects); the setting
   `xamlpane.preview.click` is what a new preview starts with. Toolbar: host application (when several can
   host the document), zoom (also Ctrl+Wheel), theme variant, form factor (phone, tablet, 720p ...) with rotation.
+- Variants (the button in the preview, or `XamlPane: Show Preview Variants`): the document in several conditions at
+  once, updated as you type: light and dark, phone, tablet and other sizes, large text (150%), and the languages the
+  application has resources for. Click one to open it in the live preview. While the view is open, the layout of
+  every variant is checked, and problems are marked in the picture and reported at the element: text that is cut
+  off (XP021), elements that do not fit and cannot be scrolled to (XP022), overlapping texts (XP023), low contrast
+  (XP024), small touch targets (XP025).
 - Completion, hover, go to definition, diagnostics (XP001...) with quick fixes, refactorings, outline/breadcrumbs,
   colour swatches, markup-extension colouring, new event handlers in the code-behind.
 - "S" after elements that styles of the document apply to (hover: the styles and setters; Ctrl+Click: go to the style).

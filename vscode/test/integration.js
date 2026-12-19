@@ -431,6 +431,18 @@ exports.run = async function () {
             await revertAll();
             return `${message}; line ${line + 1}: ${document.lineAt(line).text.trim() || '(reverted)'}`;
         });
+        await step('preview variants and layout checks', async () => {
+            const contrast = () => vscode.languages.getDiagnostics(uri).filter(d => d.code === 'XP024');
+            const names = await until('variants', async () => {
+                const n = await vscode.commands.executeCommand('xamlpane.previewVariants', true);
+                return n && n.length ? n : null;
+            });
+            const found = await until('layout diagnostics', () => contrast().length ? contrast() : null);
+            const line = document.lineAt(found[0].range.start.line).text.trim();
+            await vscode.commands.executeCommand('xamlpane.previewVariants', false);
+            await until('layout diagnostics to go away', () => contrast().length === 0);
+            return `${names.length}: ${names.join(', ')} | ${found[0].message} at ${line}`;
+        });
         await step('move and resize elements in the preview', async () => {
             // Each action: what a drag in the preview sends, retried while the preview is still catching up.
             const design = async args => until('design ' + args.action, async () => {

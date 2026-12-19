@@ -62,6 +62,9 @@ namespace XamlPane.Previewer
         public event Action<FrameMessage>? FrameReceived;
         public event Action<UpdateXamlResultMessage>? XamlResultReceived;
 
+        /// <summary>One variant of the last <see cref="RenderVariants"/> request; results of replaced requests are dropped.</summary>
+        public event Action<VariantResult>? VariantReceived;
+
         public PreviewerParameters Parameters => _parameters;
         public bool IsConnected => _channel != null;
         public int? ProcessId => _process?.Id;
@@ -283,6 +286,9 @@ namespace XamlPane.Previewer
                         if (_finds.TryRemove(id, out var tcs)) tcs.TrySetResult(found);
                         break;
                     }
+                    case HostMessageKind.VariantResult:
+                        OnVariantResult(m);
+                        break;
                     default:
                         _log?.Invoke($"Ignored preview host message {m.Kind}");
                         break;
@@ -411,6 +417,76 @@ namespace XamlPane.Previewer
             var done = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
             _finds.TryRemove(id, out _);
             return done == tcs.Task ? tcs.Task.Result : new ElementBoundsResult();
+        }
+
+        private sealed class VariantBatch
+        {
+            public int Id;
+            public IReadOnlyList<PreviewVariant> Variants = Array.Empty<PreviewVariant>();
+            public IReadOnlyList<XamlSourceMap> Maps = Array.Empty<XamlSourceMap>();
+        }
+
+        private volatile VariantBatch? _variantBatch;
+
+        /// <summary>
+        /// Renders the document under several conditions and checks the layout of each; the live preview is not changed.
+        /// The pictures fit into <paramref name="maxWidth"/> × <paramref name="maxHeight"/> pixels and arrive one by one
+        /// through <see cref="VariantReceived"/>. A new request replaces a running one. Returns the request's id.
+        /// </summary>
+        public int RenderVariants(string xaml, string xamlFileProjectPath, IReadOnlyList<PreviewVariant> variants,
+            Func<PreviewerTheme, ThemeInjectionSettings> themeSettings, int maxWidth, int maxHeight, double maxScale)
+        {
+            var maps = variants.Select(v => v.Theme).Distinct().ToDictionary(t => t, t => XamlPreprocessor.Prepare(xaml, themeSettings(t), null));
+            var batch = new VariantBatch
+            {
+                Id = Interlocked.Increment(ref _nextHitId), Variants = variants, Maps = variants.Select(v => maps[v.Theme]).ToList(),
+            };
+            _variantBatch = batch;
+            var message = new WireWriter(HostMessageKind.RenderVariants).Int(batch.Id)
+                .String(_parameters.XamlAssemblyPath).String(xamlFileProjectPath).Int(maxWidth).Int(maxHeight).Double(maxScale).Int(variants.Count);
+            for (var i = 0; i < variants.Count; i++)
+            {
+                var v = variants[i];
+                var theme = v.Theme switch { PreviewerTheme.Light => WireTheme.Light, PreviewerTheme.Dark => WireTheme.Dark, _ => WireTheme.Document };
+                message.String(batch.Maps[i].SentText).Byte((byte)theme).Int(v.FormFactor.Size?.Width ?? 0).Int(v.FormFactor.Size?.Height ?? 0)
+                    .String(v.Culture).Double(v.TextScale).Bool(v.FormFactor.Touch);
+            }
+            _ = SendWireAsync(message);
+            return batch.Id;
+        }
+
+        private void OnVariantResult(WireReader m)
+        {
+            var id = m.Int();
+            var index = m.Int();
+            var batch = _variantBatch;
+            if (batch == null || batch.Id != id || index < 0 || index >= batch.Variants.Count) return;
+            var result = new VariantResult(batch.Variants[index], id, index);
+            if (!m.Bool())
+            {
+                result.Error = m.String() ?? "It could not be loaded.";
+                VariantReceived?.Invoke(result);
+                return;
+            }
+            result.Width = m.Double();
+            result.Height = m.Double();
+            var frame = new FrameMessage { Width = m.Int(), Height = m.Int(), Stride = m.Int() };
+            frame.DpiX = frame.DpiY = 96 * m.Double();
+            frame.Format = m.Byte() == 1 ? PixelFormat.Rgba8888 : PixelFormat.Bgra8888;
+            frame.Data = m.Bytes();
+            result.Frame = frame;
+            var count = m.Int();
+            for (var i = 0; i < count; i++)
+            {
+                var issue = new VariantIssue
+                {
+                    Kind = (LayoutIssueKind)m.Byte(), Line = m.Int(), Column = m.Int(),
+                    X = m.Double(), Y = m.Double(), Width = m.Double(), Height = m.Double(), Message = m.String() ?? "",
+                };
+                if (issue.Line >= 0) issue.Offset = batch.Maps[index].ToOriginalOffset(issue.Line, issue.Column);
+                result.Issues.Add(issue);
+            }
+            VariantReceived?.Invoke(result);
         }
 
         public Task UpdateXamlAsync(string xaml, string xamlFileProjectPath) =>

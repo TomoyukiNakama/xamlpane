@@ -9,6 +9,8 @@ interface PickResult {
     type?: string; name?: string; x?: number; y?: number; width?: number; height?: number;
 }
 interface LocateResult { stale?: boolean; name?: string; rects?: { x: number; y: number; width: number; height: number }[] }
+interface VariantsParams { uri: string; names: string[]; cultures: string[] }
+interface VariantParams { uri: string; index: number; name: string; [key: string]: unknown }
 interface HostItem { path: string; name: string; current: boolean }
 interface Size { width: number; height: number }
 interface DesignRequest { line: number; character: number; dx?: number; dy?: number; dropX?: number; dropY?: number; width?: number; height?: number; expectX?: number; expectY?: number }
@@ -24,14 +26,19 @@ const formFactors: { name: string; size?: Size }[] = [
     { name: '4K', size: { width: 3840, height: 2160 } },
 ];
 
+/** Largest picture in the Variants view (CSS pixels). */
+const variantPicture: Size = { width: 400, height: 300 };
+
 /**
  * The live preview: a webview beside the editor that draws the frames the language server forwards from the Avalonia
  * designer host, sends pointer input back, and goes to an element's markup on Ctrl+Click.
  */
 export class PreviewPanel {
     private static current: PreviewPanel | undefined;
+    private static state: vscode.Memento | undefined;
 
     static register(context: vscode.ExtensionContext, withClient: () => Promise<LanguageClient | undefined>): void {
+        PreviewPanel.state = context.globalState;
         let hooked = false;
         const ensureHooks = (client: LanguageClient): void => {
             if (hooked) {
@@ -40,6 +47,8 @@ export class PreviewPanel {
             hooked = true;
             client.onNotification('xamlpane/preview/frame', (p: FrameParams) => PreviewPanel.current?.onFrame(p));
             client.onNotification('xamlpane/preview/status', (p: StatusParams) => PreviewPanel.current?.onStatus(p));
+            client.onNotification('xamlpane/preview/variants', (p: VariantsParams) => PreviewPanel.current?.onVariants(p));
+            client.onNotification('xamlpane/preview/variant', (p: VariantParams) => PreviewPanel.current?.onVariant(p));
         };
 
         context.subscriptions.push(
@@ -89,6 +98,16 @@ export class PreviewPanel {
                 // With a position (tests, key bindings) it is placed right away.
                 return at ? PreviewPanel.current.place(item.fullName, at.x, at.y) : PreviewPanel.current.arm(item.fullName, item.name);
             }),
+            // The document in several themes, sizes, text sizes and languages at once. Returns the names of the variants (tests).
+            vscode.commands.registerCommand('xamlpane.previewVariants', async (show?: boolean) => {
+                const panel = PreviewPanel.current;
+                if (!panel) {
+                    void vscode.window.showInformationMessage('XamlPane: show the preview first (XamlPane: Show Preview).');
+                    return undefined;
+                }
+                panel.panel.reveal(undefined, true);
+                return panel.showVariants(show ?? !panel.variantsShown);
+            }),
             // For tests and key bindings: the same as using the toolbar.
             vscode.commands.registerCommand('xamlpane.previewOptions', (options: object) => PreviewPanel.current?.panel.webview.postMessage({ type: 'set', ...options })),
         );
@@ -110,6 +129,7 @@ export class PreviewPanel {
     private locateReveal = false;     // the caret moved: scroll the preview to its element
     private locateAfterFrame = false; // the preview changed: outline the caret's element again after the next frame
     private locateRequest = 0;
+    private variantsShown = false;
 
     private constructor(readonly client: LanguageClient, document: vscode.TextDocument) {
         this.document = document;
@@ -203,6 +223,9 @@ export class PreviewPanel {
         }
         const uri = this.uri;
         await this.client.sendRequest('xamlpane/preview/start', { uri, scale: this.scale, theme: this.theme, size: this.size, host: this.host });
+        if (this.variantsShown) {
+            await this.showVariants(true);
+        }
         // Which applications can host this document (more than one: the toolbar offers the choice).
         const hosts = await this.client.sendRequest<HostItem[]>('xamlpane/hosts', { uri });
         if (uri === this.uri) {
@@ -230,6 +253,31 @@ export class PreviewPanel {
         void this.panel.webview.postMessage({ type: 'status', status: p.status, message: p.message, line: p.line, character: p.character });
         if (p.status === 'live') {
             this.locateAfterFrame = true;
+        }
+    }
+
+    private async showVariants(show: boolean, selection?: string): Promise<string[]> {
+        this.variantsShown = show;
+        if (selection !== undefined) {
+            await PreviewPanel.state?.update('variants', selection);
+        }
+        const result = await this.client.sendRequest<{ selection?: string; cultures?: string[]; names?: string[] } | null>('xamlpane/preview/variants', {
+            uri: this.uri, show, selection: PreviewPanel.state?.get<string>('variants'),
+            maxWidth: variantPicture.width * this.devicePixelRatio, maxHeight: variantPicture.height * this.devicePixelRatio, scale: this.devicePixelRatio,
+        });
+        void this.panel.webview.postMessage({ type: 'showVariants', show, selection: result?.selection, cultures: result?.cultures });
+        return result?.names ?? [];
+    }
+
+    private onVariants(p: VariantsParams): void {
+        if (p.uri === this.uri) {
+            void this.panel.webview.postMessage({ type: 'variants', names: p.names, cultures: p.cultures });
+        }
+    }
+
+    private onVariant(p: VariantParams): void {
+        if (p.uri === this.uri) {
+            void this.panel.webview.postMessage({ ...p, type: 'variant' });
         }
     }
 
@@ -294,6 +342,9 @@ export class PreviewPanel {
                 break;
             case 'restart':
                 this.restart();
+                break;
+            case 'variants':
+                await this.showVariants(m.show === true, m.selection as string | undefined);
                 break;
             case 'place':
                 if (this.armed) {
@@ -458,6 +509,37 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
   #placeholder a, #error a { color: var(--vscode-textLink-foreground); cursor: pointer; }
   #error { display: none; border-top: 1px solid var(--vscode-panel-border); padding: 6px 8px; white-space: pre-wrap; max-height: 30%; overflow: auto; color: var(--vscode-errorForeground); }
   #error a { margin-left: 8px; }
+  #variants { flex: 1; min-height: 0; display: flex; flex-direction: column; --warn: #e86a17; --hint: #4c9be8; }
+  #variants[hidden], #surface[hidden] { display: none; }
+  #variants header { display: flex; gap: 12px; align-items: center; padding: 6px 12px; }
+  #variants details { position: relative; }
+  #variants summary { cursor: pointer; list-style: none; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  #variants summary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  #conditions { position: absolute; z-index: 1; top: calc(100% + 4px); display: flex; gap: 24px; padding: 10px 14px; white-space: nowrap; border-radius: 6px; background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0,0,0,.3)); }
+  #conditions label { display: flex; align-items: center; gap: 4px; padding: 2px 0; cursor: pointer; }
+  #conditions b { display: block; font-weight: normal; opacity: .65; margin-bottom: 4px; }
+  #findings { flex: none; max-height: 120px; overflow: auto; padding: 0 6px; }
+  .finding { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 6px; border: 0; border-radius: 4px; background: none; color: var(--vscode-foreground); font: inherit; text-align: left; cursor: pointer; }
+  .finding:hover, .finding:focus-visible { background: var(--vscode-list-hoverBackground); }
+  .finding::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--hint); }
+  .finding.warning::before { background: var(--warn); }
+  .finding span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .finding small { flex: none; opacity: .65; font-size: inherit; }
+  #cards { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 12px; }
+  #cards h3 { margin: 14px 0 8px; font-size: inherit; font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px 20px; align-items: flex-start; }
+  .card { padding: 0; border: 0; background: none; color: var(--vscode-foreground); font: inherit; text-align: left; cursor: pointer; }
+  .card .picture { position: relative; width: fit-content; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px var(--vscode-panel-border); }
+  .card:hover .picture, .card:focus-visible .picture { box-shadow: 0 0 0 2px var(--vscode-focusBorder); }
+  .card canvas { display: block; }
+  .card .failed { width: 220px; padding: 12px; }
+  .card .caption { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .card .caption small { opacity: .65; font-size: inherit; }
+  .card .caption em { min-width: 14px; height: 14px; line-height: 14px; box-sizing: border-box; padding: 0 4px; border-radius: 7px; background: var(--warn); color: #fff; font: 600 10px/14px var(--vscode-font-family); text-align: center; }
+  .mark { position: absolute; box-sizing: border-box; border: 1px solid var(--hint); border-radius: 2px; background: color-mix(in srgb, var(--hint) 16%, transparent); display: none; pointer-events: none; }
+  .mark.warning { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .mark.warning, .card:hover .mark, #cards.focus .mark.on { display: block; }
+  #cards.focus .mark:not(.on) { display: none; }
   .ctrl canvas { cursor: pointer; }
   .armed canvas { cursor: crosshair; }
 </style>
@@ -475,6 +557,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
     </select>
     <select id="size" title="Form factor: preview the design at a device size">${sizes}</select>
     <button id="rotate" title="Rotate the device size (portrait / landscape)" disabled>⇄</button>
+    <button id="showVariants" title="Show the document in several themes, sizes, text sizes and languages at once, and check the layout of each">Variants</button>
     <button id="restart" title="Restart the previewer">↻</button>
     <button id="build" title="Build the application (the preview restarts with the new build)">Build</button>
     <button id="log" title="Show the log">Log</button>
@@ -483,6 +566,11 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
   <div id="surface">
     <div id="placeholder">Starting the previewer…</div>
     <div id="stage" hidden><canvas id="canvas"></canvas><div id="source"></div><div id="highlight" title="Drag to move, drag a handle to resize, Esc to deselect"><span></span><i class="e"></i><i class="s"></i><i class="se"></i></div><div id="ghost"></div></div>
+  </div>
+  <div id="variants" hidden>
+    <header><details><summary>Conditions ▾</summary><div id="conditions"></div></details><span id="variantSummary"></span></header>
+    <div id="findings"></div>
+    <div id="cards"></div>
   </div>
   <div id="error"></div>
 <script nonce="${nonce}">
@@ -638,11 +726,180 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
       $('notice').textContent = m.text;
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => $('notice').textContent = '', 6000);
+    } else if (m.type === 'showVariants') {
+      variantsShown = !!m.show;
+      $('variants').hidden = !variantsShown;
+      surface.hidden = variantsShown;
+      $('showVariants').style.fontWeight = variantsShown ? 'bold' : '';
+      if (m.cultures) cultures = m.cultures;
+      if (m.selection !== undefined) showConditions(m.selection);
+      if (!variantsShown) updateFit();
+    } else if (m.type === 'variants') {
+      if (m.cultures.join() !== cultures.join()) { cultures = m.cultures; showConditions(selectionText()); }
+      beginVariants(m.names);
+    } else if (m.type === 'variant') {
+      showVariant(m);
     } else if (m.type === 'clear') {
       logical = null; stage.hidden = true; placeholder.hidden = false; placeholder.textContent = 'Starting the previewer…';
       $('error').style.display = 'none';
     }
   });
+
+  // ---- the Variants view: the document under several conditions at once
+  let variantsShown = false, cultures = [], cards = [];
+  const formFactorNames = ${JSON.stringify(formFactors.map(f => f.name))};
+  $('showVariants').onclick = () => vscode.postMessage({ type: 'variants', show: !variantsShown });
+
+  // The selection as VariantSelection.Parse reads it: themes;sizes;large;languages.
+  function selectionText() {
+    const on = group => [...document.querySelectorAll('#conditions input:checked')].filter(i => i.dataset.group === group).map(i => i.value).join(',');
+    return [on('theme'), on('size'), on('text'), on('culture')].join(';');
+  }
+  function showConditions(selection) {
+    const [themes, sizes, text, languages] = (selection + ';;;').split(';').map(p => p.split(',').filter(i => i));
+    const box = $('conditions');
+    box.textContent = '';
+    const group = (title, name, items, on) => {
+      const column = document.createElement('div'), b = document.createElement('b');
+      b.textContent = title;
+      column.appendChild(b);
+      for (const [value, label] of items) {
+        const l = document.createElement('label'), i = document.createElement('input');
+        i.type = 'checkbox'; i.value = value; i.dataset.group = name; i.checked = on.includes(value);
+        i.onchange = () => vscode.postMessage({ type: 'variants', show: true, selection: selectionText() });
+        l.append(i, label);
+        column.appendChild(l);
+      }
+      box.appendChild(column);
+    };
+    group('Theme', 'theme', [['Light', 'Light'], ['Dark', 'Dark']], themes);
+    group('Size', 'size', formFactorNames.map((n, i) => [n, n + (formFactors[i] ? ' (' + formFactors[i].width + '\u00d7' + formFactors[i].height + ')' : '')]), sizes);
+    group('Text', 'text', [['large', 'Large (150%)']], text);
+    const known = [...new Set([...cultures, ...languages])];
+    if (known.length) group('Language', 'culture', known.map(c => [c, c]), languages);
+  }
+  // A click elsewhere closes the conditions.
+  document.addEventListener('mousedown', e => {
+    const details = document.querySelector('#variants details');
+    if (details.open && !details.contains(e.target)) details.open = false;
+  });
+  // "Phone · Dark · ..." -> the live preview at that size and theme.
+  function openVariant(name) {
+    const parts = name.split(' \u00b7 ');
+    $('theme').value = parts.includes('Dark') ? 'Dark' : parts.includes('Light') ? 'Light' : 'None';
+    vscode.postMessage({ type: 'variants', show: false });
+    setSize(Math.max(0, formFactorNames.indexOf(parts[0])), false);
+  }
+  const make = (tag, className, text) => {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  // One section per theme / text size / language, with the sizes side by side.
+  function beginVariants(names) {
+    if (cards.map(c => c.name).join('|') !== names.join('|')) {
+      $('cards').textContent = '';
+      const rows = new Map();
+      cards = names.map(name => {
+        const parts = name.split(' \u00b7 '), section = parts.slice(1).join(' \u00b7 ') || 'Default theme';
+        if (!rows.has(section)) {
+          const row = make('div', 'row');
+          $('cards').append(make('h3', '', section), row);
+          rows.set(section, row);
+        }
+        const element = make('button', 'card');
+        element.title = 'Show this variant in the live preview';
+        element.setAttribute('aria-label', name);
+        element.onclick = () => openVariant(name);
+        rows.get(section).appendChild(element);
+        return { name, size: parts[0], element, pending: true, issues: [], failed: false };
+      });
+    }
+    // New pictures are on their way: the old ones stay until they arrive.
+    for (const c of cards) c.pending = true;
+    summarize();
+  }
+  const issueKey = i => i.code + '@' + (i.line === undefined ? i.message : i.line + ':' + i.character);
+  function showVariant(m) {
+    const card = cards[m.index];
+    if (!card || card.name !== m.name) return;
+    card.pending = false;
+    card.failed = !!m.error;
+    card.issues = m.issues || [];
+    card.element.textContent = '';
+    const picture = make('div', 'picture'), caption = make('div', 'caption');
+    caption.append(make('span', '', card.size));
+    if (m.error) {
+      picture.append(make('div', 'failed', m.error));
+    } else {
+      const c = document.createElement('canvas');
+      c.width = m.width; c.height = m.height;
+      const w = m.width / devicePixelRatio, h = m.height / devicePixelRatio, s = m.scale / devicePixelRatio;
+      c.style.width = w + 'px'; c.style.height = h + 'px';
+      c.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(m.data), x => x.charCodeAt(0)), m.width, m.height), 0, 0);
+      picture.appendChild(c);
+      for (const i of card.issues) {
+        // A little around the element, so that the frame does not cover it; what sticks out is marked at the edge.
+        const left = Math.max(1, Math.min(w - 7, i.x * s - 2)), top = Math.max(1, Math.min(h - 7, i.y * s - 2));
+        const mark = make('div', i.warning ? 'mark warning' : 'mark');
+        mark.dataset.key = issueKey(i);
+        mark.style.left = left + 'px'; mark.style.top = top + 'px';
+        mark.style.width = Math.max(6, Math.min(w - 1, (i.x + i.width) * s + 2) - left) + 'px';
+        mark.style.height = Math.max(6, Math.min(h - 1, (i.y + i.height) * s + 2) - top) + 'px';
+        picture.appendChild(mark);
+      }
+      caption.append(make('small', '', Math.round(m.viewWidth) + '\u00d7' + Math.round(m.viewHeight)));
+      const warnings = card.issues.filter(i => i.warning).length;
+      if (warnings) caption.append(make('em', '', String(warnings)));
+    }
+    card.element.append(picture, caption);
+    if (cards.every(c => !c.pending)) showFindings();
+    summarize();
+  }
+  function merged() {
+    const all = new Map();
+    for (const c of cards) for (const i of c.issues) {
+      const key = issueKey(i);
+      if (!all.has(key)) all.set(key, { key, issue: i, names: new Set() });
+      all.get(key).names.add(c.name);
+    }
+    return [...all.values()].sort((a, b) => Number(b.issue.warning) - Number(a.issue.warning) || (a.issue.line ?? 0) - (b.issue.line ?? 0));
+  }
+  function highlight(key) {
+    $('cards').classList.toggle('focus', !!key);
+    for (const mark of document.querySelectorAll('.mark')) mark.classList.toggle('on', mark.dataset.key === key);
+  }
+  // Every problem once, with the number of variants it occurs in. Pointing at one marks it in the pictures.
+  function showFindings() {
+    $('findings').textContent = '';
+    highlight(undefined);
+    for (const { key, issue, names } of merged()) {
+      const row = make('button', issue.warning ? 'finding warning' : 'finding'), list = [...names];
+      row.title = issue.code + ': ' + issue.message + '\\n' + list.join('\\n');
+      row.append(make('span', '', issue.message),
+        make('small', '', list.length === cards.length ? 'all variants' : list.length === 1 ? list[0] : list.length + ' of ' + cards.length));
+      row.onmouseenter = row.onfocus = () => highlight(key);
+      row.onmouseleave = row.onblur = () => highlight(undefined);
+      if (issue.line !== undefined) row.onclick = () => vscode.postMessage({ type: 'goto', line: issue.line, character: issue.character });
+      $('findings').appendChild(row);
+    }
+  }
+  function summarize() {
+    const pending = cards.filter(c => c.pending).length;
+    if (pending) {
+      $('variantSummary').textContent = 'Updating\u2026 ' + (cards.length - pending) + ' of ' + cards.length;
+      return;
+    }
+    const count = (n, what) => n + ' ' + what + (n === 1 ? '' : 's');
+    const found = merged(), warnings = found.filter(f => f.issue.warning).length, failed = cards.filter(c => c.failed).length;
+    const parts = [count(cards.length, 'variant')];
+    if (failed) parts.push(failed + ' not shown');
+    if (warnings) parts.push(count(warnings, 'problem'));
+    if (found.length > warnings) parts.push(count(found.length - warnings, 'hint'));
+    if (parts.length === 1) parts.push('no problems');
+    $('variantSummary').textContent = parts.join('  \u00b7  ');
+  }
 
   $('zoom').onchange = () => setZoom($('zoom').value === 'fit' ? 'fit' : Number($('zoom').value));
   $('theme').onchange = sendOptions;

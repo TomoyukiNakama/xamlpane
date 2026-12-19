@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using XamlPane.LanguageService;
+using XamlPane.Previewer;
 using XamlPane.Services;
 using Microsoft.VisualStudio.Imaging.Interop;
 using Microsoft.VisualStudio.Language.Intellisense;
@@ -108,11 +109,52 @@ namespace XamlPane.Language
                 }
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 if (generation != _generation) return; // edited again meanwhile
-                Snapshot = snapshot;
-                Diagnostics = diagnostics;
-                SetTasks(diagnostics, snapshot);
-                Updated?.Invoke(this, EventArgs.Empty);
+                _analyzed = diagnostics;
+                Publish(snapshot);
             }).FileAndForget("xamlpane/language/diagnostics");
+        }
+
+        private IReadOnlyList<XamlDiagnostic> _analyzed = Array.Empty<XamlDiagnostic>();
+        private ITextSnapshot? _layoutSnapshot;
+        private IReadOnlyList<LayoutFinding> _layout = Array.Empty<LayoutFinding>();
+
+        /// <summary>What the layout checks of the Variants view found in the text of <paramref name="snapshot"/>; replaces the previous findings.</summary>
+        public void SetLayoutFindings(ITextSnapshot? snapshot, IReadOnlyList<LayoutFinding> findings)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (findings.Count == 0 && _layout.Count == 0) return;
+            _layoutSnapshot = snapshot;
+            _layout = findings;
+            // The analysis of the text is for the last snapshot it ran on; before that there is only the layout.
+            var target = Snapshot ?? snapshot;
+            if (target != null && _views > 0) Publish(target);
+        }
+
+        private void Publish(ITextSnapshot snapshot)
+        {
+            var all = _analyzed.ToList();
+            if (_layoutSnapshot != null && XamlPanePackage.Options.ShowDiagnostics)
+            {
+                var document = _layout.Count == 0 ? null : XamlDocument.Parse(_layoutSnapshot.GetText());
+                foreach (var finding in _layout)
+                {
+                    // Underlined: the element's name.
+                    var node = document?.FindElementStartingAt(finding.Offset);
+                    if (node == null || node.Element.NameEnd <= finding.Offset + 1) continue;
+                    var span = new SnapshotSpan(_layoutSnapshot, finding.Offset + 1, node.Element.NameEnd - finding.Offset - 1);
+                    var moved = span.TranslateTo(snapshot, SpanTrackingMode.EdgeExclusive);
+                    if (moved.IsEmpty) continue;
+                    all.Add(new XamlDiagnostic
+                    {
+                        Start = moved.Start, Length = moved.Length, Code = finding.Code, Message = finding.Message,
+                        Severity = finding.IsWarning ? DiagnosticSeverity.Warning : DiagnosticSeverity.Information,
+                    });
+                }
+            }
+            Snapshot = snapshot;
+            Diagnostics = all;
+            SetTasks(all, snapshot);
+            Updated?.Invoke(this, EventArgs.Empty);
         }
 
         private void SetTasks(IReadOnlyList<XamlDiagnostic> diagnostics, ITextSnapshot? snapshot)

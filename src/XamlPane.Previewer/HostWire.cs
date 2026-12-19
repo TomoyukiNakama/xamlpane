@@ -22,6 +22,7 @@ namespace XamlPane.Previewer.Wire
         Shutdown = 6,
         FrameRate = 7,
         FindElements = 8,
+        RenderVariants = 9,
 
         // host → IDE
         Started = 101,
@@ -29,16 +30,39 @@ namespace XamlPane.Previewer.Wire
         Frame = 103,
         HitResult = 104,
         ElementsResult = 105,
+        VariantResult = 106,
     }
 
     public enum WirePointerKind : byte { Move = 0, Press = 1, Release = 2, Wheel = 3, Leave = 4 }
 
     public enum WireKeyKind : byte { Down = 0, Up = 1, Text = 2 }
 
+    /// <summary>The theme variant of a <see cref="HostMessageKind.RenderVariants"/> item.</summary>
+    public enum WireTheme : byte { Document = 0, Light = 1, Dark = 2 }
+
+    /// <summary>What the layout checks of a rendered variant can find.</summary>
+    public enum LayoutIssueKind : byte
+    {
+        /// <summary>Text needs more room than its TextBlock has.</summary>
+        TextCut = 0,
+
+        /// <summary>An element reaches over the edge of the view or of a clipping container.</summary>
+        Outside = 1,
+
+        /// <summary>Two texts are drawn over each other.</summary>
+        Overlap = 2,
+
+        /// <summary>Text has too little contrast to what is behind it.</summary>
+        Contrast = 3,
+
+        /// <summary>Something to tap is very small (touch form factors only).</summary>
+        SmallTarget = 4,
+    }
+
     public static class HostWireConstants
     {
         /// <summary>Bumped when the protocol changes incompatibly; the host refuses other versions.</summary>
-        public const int ProtocolVersion = 1;
+        public const int ProtocolVersion = 2;
 
         /// <summary>Largest accepted message body (a 4096×4096 BGRA frame plus headers).</summary>
         public const int MaxBody = 4096 * 4096 * 4 + 1024;

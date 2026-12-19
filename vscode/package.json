@@ -88,6 +88,11 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "xamlpane.previewVariants",
+        "title": "Show Preview Variants",
+        "category": "XamlPane"
+      },
+      {
         "command": "xamlpane.selectColorScheme",
         "title": "Select Color Scheme…",
         "category": "XamlPane"

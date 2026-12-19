@@ -105,7 +105,7 @@ namespace XamlPane.PreviewHost
                 .String(v.GetType().Name);
         }
 
-        private static string? FirstSourceUri(Visual? root)
+        internal static string? FirstSourceUri(Visual? root)
         {
             if (root == null) return null;
             foreach (var v in root.GetVisualDescendants().Take(10000))

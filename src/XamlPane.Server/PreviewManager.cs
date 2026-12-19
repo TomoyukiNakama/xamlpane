@@ -20,7 +20,12 @@ namespace XamlPane.Server;
 /// whole element, not for the root; name: the element as the XAML has it, type: the control's type) and
 /// <c>locate {uri, line, character}</c> → <c>{name, rects: [{x, y, width, height}]}</c>, <c>{stale: true}</c> (the
 /// preview does not show this text yet) or <c>{}</c> (where the element at that position is shown in the preview).
-/// Notifications (server → client): <c>avalonia/preview/status {uri, status, host?, message?, line?, character?}</c> and
+/// <c>variants {uri, show, selection?, maxWidth?, maxHeight?, scale?}</c> → <c>{selection, cultures, names}</c> (the document
+/// under several conditions, see VariantSelection; while shown they are made again after every edit, and what the layout
+/// checks find is published with the document's diagnostics).
+/// Notifications (server → client): <c>xamlpane/preview/variants {uri, names, cultures}</c> (new pictures are on their way),
+/// <c>xamlpane/preview/variant {uri, index, name, error? | width, height, scale, viewWidth, viewHeight, data, issues: [{code, warning, message,
+/// x, y, width, height, line?, character?}]}</c>, <c>avalonia/preview/status {uri, status, host?, message?, line?, character?}</c> and
 /// <c>avalonia/preview/frame {uri, width, height, scale, data}</c> (data: base64 RGBA, top-down).
 /// </summary>
 internal sealed class PreviewManager : IDisposable
@@ -29,14 +34,17 @@ internal sealed class PreviewManager : IDisposable
     private readonly Workspace _workspace;
     private readonly Func<string, string?> _getText;
     private readonly Action<string> _log;
+    private readonly Action<string, string, IReadOnlyList<LayoutFinding>> _onFindings;
     private readonly ConcurrentDictionary<string, Preview> _previews = new();
 
-    public PreviewManager(JsonRpc rpc, Workspace workspace, Func<string, string?> getText, Action<string> log)
+    public PreviewManager(JsonRpc rpc, Workspace workspace, Func<string, string?> getText, Action<string> log,
+        Action<string, string, IReadOnlyList<LayoutFinding>> onFindings)
     {
         _rpc = rpc;
         _workspace = workspace;
         _getText = getText;
         _log = log;
+        _onFindings = onFindings;
     }
 
     public async Task<JsonNode?> HandleAsync(string method, JsonObject p)
@@ -79,6 +87,8 @@ internal sealed class PreviewManager : IDisposable
                 return _previews.TryGetValue(uri, out var place) ? await place.PlaceAsync(p).ConfigureAwait(false) : new JsonObject { ["error"] = "The previewer is not running." };
             case "xamlpane/preview/pick":
                 return _previews.TryGetValue(uri, out var pick) ? await pick.PickAsync(p).ConfigureAwait(false) : null;
+            case "xamlpane/preview/variants":
+                return _previews.TryGetValue(uri, out var variants) ? variants.SetVariants(p) : new JsonObject { ["error"] = "The previewer is not running." };
             case "xamlpane/preview/locate":
                 return _previews.TryGetValue(uri, out var locate) ? await locate.LocateAsync(p).ConfigureAwait(false) : new JsonObject();
             default:
@@ -220,6 +230,8 @@ internal sealed class PreviewManager : IDisposable
                     };
                     session.FrameReceived += frame => _ = OnFrameAsync(session, frame);
                     session.XamlResultReceived += result => _ = OnXamlResultAsync(result);
+                    session.VariantReceived += OnVariant;
+                    _cultures = SatelliteCultures.Find(parameters);
 
                     using var run = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
                     var runTask = session.RunAsync(run.Token);
@@ -438,8 +450,9 @@ internal sealed class PreviewManager : IDisposable
             if (session == null || !session.IsConnected || text == null || path == null) return;
             var context = await _owner._workspace.GetContextAsync(path).ConfigureAwait(false);
             var map = XamlPreprocessor.Prepare(text, _owner._workspace.Settings.Theme(_theme), _size);
-            _sentMap = map;
+            _projectRelativePath = context.ProjectRelativePath;
             _sentLoaded = false;
+            _sentMap = map;
             Trace($"update xaml ({map.SentText.Length} chars, size {_size?.ToString() ?? "document"})");
             await session.UpdateXamlAsync(map.SentText, context.ProjectRelativePath).ConfigureAwait(false);
         }
@@ -470,6 +483,7 @@ internal sealed class PreviewManager : IDisposable
             {
                 _sentLoaded = true;
                 await StatusAsync("live").ConfigureAwait(false);
+                RequestVariants();
                 return;
             }
             var location = result.Exception?.GetLocation();
@@ -477,8 +491,125 @@ internal sealed class PreviewManager : IDisposable
             (int, int)? position = null;
             var map = _sentMap;
             if (location != null && map != null && map.ToOriginalOffset(location.Value.Line, location.Value.Position) is int offset)
+            {
                 position = Positions.At(map.Original, offset);
+                message = XamlSourceMap.WithoutPosition(message);
+            }
             await StatusAsync("error", message, position).ConfigureAwait(false);
+        }
+
+        // ---- the Variants view
+
+        private sealed class VariantBatch
+        {
+            public int Id;
+            public string Text = "";
+            public int Expected;
+            public List<VariantResult> Results { get; } = new();
+        }
+
+        private readonly object _variantLock = new();
+        private VariantSelection? _variants; // null = the view is not shown
+        private IReadOnlyList<string> _cultures = Array.Empty<string>();
+        private int _variantWidth = 280, _variantHeight = 320;
+        private double _variantScale = 1;
+        private VariantBatch? _variantBatch;
+        private string _projectRelativePath = "";
+
+        public JsonNode SetVariants(JsonObject p)
+        {
+            if (p["show"]?.GetValue<bool>() != true)
+            {
+                lock (_variantLock)
+                {
+                    _variants = null;
+                    _variantBatch = null;
+                }
+                _owner._onFindings(_uri, "", Array.Empty<LayoutFinding>());
+                return new JsonObject();
+            }
+            var selection = VariantSelection.Parse(p["selection"]?.GetValue<string>());
+            lock (_variantLock)
+            {
+                _variants = selection;
+                _variantWidth = (int)Math.Clamp(p["maxWidth"]?.GetValue<double>() ?? _variantWidth, 16, 2048);
+                _variantHeight = (int)Math.Clamp(p["maxHeight"]?.GetValue<double>() ?? _variantHeight, 16, 2048);
+                _variantScale = Math.Clamp(p["scale"]?.GetValue<double>() ?? _variantScale, 0.1, 8);
+            }
+            RequestVariants();
+            return new JsonObject
+            {
+                ["selection"] = selection.ToString(),
+                ["cultures"] = Cultures(),
+                ["names"] = Names(selection.Create()),
+            };
+        }
+
+        private JsonArray Cultures() => new(_cultures.Select(c => (JsonNode)c).ToArray());
+
+        private static JsonArray Names(IReadOnlyList<PreviewVariant> variants) => new(variants.Select(v => (JsonNode)v.Name).ToArray());
+
+        /// <summary>Asks the host for the pictures, for the text the live preview shows.</summary>
+        private void RequestVariants()
+        {
+            var session = _session;
+            var map = _sentMap;
+            lock (_variantLock)
+            {
+                // Not loaded (yet): the result of loading comes back here.
+                if (_variants == null || session == null || !session.IsConnected || map == null || !_sentLoaded) return;
+                var variants = _variants.Create();
+                // Before the first picture of this request, which can arrive at any time from here on.
+                _ = _owner._rpc.NotifyAsync("xamlpane/preview/variants", new JsonObject { ["uri"] = _uri, ["names"] = Names(variants), ["cultures"] = Cultures() });
+                var id = session.RenderVariants(map.Original, _projectRelativePath, variants, _owner._workspace.Settings.Theme, _variantWidth, _variantHeight, _variantScale);
+                _variantBatch = new VariantBatch { Id = id, Text = map.Original, Expected = variants.Count };
+            }
+        }
+
+        private void OnVariant(VariantResult result)
+        {
+            VariantBatch? complete = null;
+            string text;
+            lock (_variantLock)
+            {
+                var batch = _variantBatch;
+                if (batch == null || batch.Id != result.RequestId) return;
+                batch.Results.Add(result);
+                text = batch.Text;
+                if (batch.Results.Count == batch.Expected) complete = batch;
+            }
+            var payload = new JsonObject { ["uri"] = _uri, ["index"] = result.Index, ["name"] = result.Variant.Name };
+            var rgba = result.Frame == null ? null : ToRgba(result.Frame);
+            if (rgba == null)
+            {
+                payload["error"] = result.Error ?? "No picture.";
+            }
+            else
+            {
+                payload["width"] = result.Frame!.Width;
+                payload["height"] = result.Frame.Height;
+                payload["scale"] = result.Frame.DpiX / 96.0;
+                payload["viewWidth"] = result.Width;
+                payload["viewHeight"] = result.Height;
+                payload["data"] = Convert.ToBase64String(rgba);
+                payload["issues"] = new JsonArray(result.Issues.Select(i =>
+                {
+                    var issue = new JsonObject
+                    {
+                        ["code"] = LayoutChecks.Code(i.Kind), ["warning"] = LayoutChecks.IsWarning(i.Kind), ["message"] = i.Message,
+                        ["x"] = i.X, ["y"] = i.Y, ["width"] = i.Width, ["height"] = i.Height,
+                    };
+                    if (i.Offset is int offset)
+                    {
+                        var (line, character) = Positions.At(text, offset);
+                        issue["line"] = line;
+                        issue["character"] = character;
+                    }
+                    return (JsonNode)issue;
+                }).ToArray());
+            }
+            _ = _owner._rpc.NotifyAsync("xamlpane/preview/variant", payload);
+            if (complete != null) _owner._onFindings(_uri, complete.Text, LayoutChecks.Merge(complete.Results));
         }
 
         private static string FirstLine(string? text)
@@ -718,6 +849,8 @@ internal sealed class PreviewManager : IDisposable
         public void Dispose()
         {
             _cts.Cancel();
+            lock (_variantLock) _variantBatch = null;
+            _owner._onFindings(_uri, "", Array.Empty<LayoutFinding>());
             try { _session?.Dispose(); } catch { /* already gone */ }
         }
     }

@@ -425,6 +425,30 @@ public class ServerTests
         var items = await LocateAt("Text=\"{Binding Name}\"");
         Assert.True(items["rects"]!.AsArray().Count > 1, items.ToJsonString());
 
+        // The document under several conditions; what the layout checks find is published with the diagnostics.
+        while (client.Notifications.TryTake(out _)) { }
+        var shown = (await client.RequestAsync("xamlpane/preview/variants", new JsonObject
+        {
+            ["uri"] = uri, ["show"] = true, ["selection"] = "Light,Dark;Phone;;", ["maxWidth"] = 200, ["maxHeight"] = 200,
+        }))!;
+        Assert.Equal(new[] { "Phone · Light", "Phone · Dark" }, shown["names"]!.AsArray().Select(n => n!.GetValue<string>()));
+        var light = client.WaitFor("xamlpane/preview/variant", p => p["index"]!.GetValue<int>() == 0, 30);
+        Assert.Equal("Phone · Light", light["name"]!.GetValue<string>());
+        Assert.True(light["width"]!.GetValue<int>() <= 200 && light["height"]!.GetValue<int>() <= 200);
+        Assert.Equal(390, light["viewWidth"]!.GetValue<double>());
+        Assert.Equal(844, light["viewHeight"]!.GetValue<double>());
+        // SteelBlue on white: 4.1:1.
+        var issue = light["issues"]!.AsArray().First(i => i!["message"]!.GetValue<string>().Contains("\"Demo\""))!;
+        Assert.Contains("Classes=\"title\"", text.Split('\n')[issue["line"]!.GetValue<int>()]);
+        static JsonNode? Contrast(JsonNode p) => p["diagnostics"]!.AsArray().FirstOrDefault(d => d!["code"]!.GetValue<string>() == "XP024");
+        var published = Contrast(client.WaitFor("textDocument/publishDiagnostics", p => Contrast(p) != null, 30))!;
+        _out.WriteLine(published.ToJsonString());
+        Assert.Equal(issue["line"]!.GetValue<int>(), published["range"]!["start"]!["line"]!.GetValue<int>());
+        Assert.EndsWith("[Phone · Light]", published["message"]!.GetValue<string>());
+        // Closed: its findings go away.
+        await client.RequestAsync("xamlpane/preview/variants", new JsonObject { ["uri"] = uri, ["show"] = false });
+        client.WaitFor("textDocument/publishDiagnostics", p => Contrast(p) == null, 30);
+
         // An edit is rendered: a larger design size gives a larger frame.
         while (client.Notifications.TryTake(out _)) { }
         client.Change(uri, text.Replace("d:DesignWidth=\"420\"", "d:DesignWidth=\"500\""), 2);

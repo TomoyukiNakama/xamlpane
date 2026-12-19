@@ -15,6 +15,10 @@ connected over a named pipe, no TCP), so what you see is what the framework rend
 - **Click** an element in the preview to select it and its markup; the element at the caret is outlined in the
   preview. The **Select / Interact** button of the preview chooses what a click does: in *Select* the application
   does not get it (Alt+Click passes one on, to open a tab or a drop-down), in *Interact* it does (Ctrl+Click selects).
+- **Variants**: the document in several conditions at once (light and dark, phone, tablet and other sizes, large text,
+  the languages of the application), updated as you type.
+- **Layout checks** in every variant shown: cut-off text, elements that do not fit, overlapping texts, low contrast,
+  small touch targets; marked in the picture and reported at the element in the XAML.
 - **Design in the preview**: drop controls from the XamlPane Toolbox onto the preview; select an element and drag
   it to move it (Canvas position, order in a StackPanel / WrapPanel / DockPanel, or Margin) or drag its handles to
   resize it.

@@ -121,6 +121,11 @@ namespace XamlPane
         [DefaultValue(true)]
         public bool ShowElementNames { get; set; } = true;
 
+        [Category("Preview")]
+        [DisplayName("Variants")]
+        [Description("What the Variants view shows, as chosen in its Conditions menu: themes;sizes;large;languages (lists separated by commas).")]
+        public string Variants { get; set; } = VariantSelection.Default.ToString();
+
         [Category("Editor")]
         [DisplayName("XAML colour scheme")]
         [Description("Colours of XAML documents. Editor: the colours of Visual Studio's WPF XAML editor as set in Fonts and Colors (\"XAML Name\", \"XAML Attribute\"...). Detailed: elements, properties, attached properties, " +

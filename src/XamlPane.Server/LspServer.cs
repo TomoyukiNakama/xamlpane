@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using XamlPane.LanguageService;
+using XamlPane.Previewer;
 
 namespace XamlPane.Server;
 
@@ -25,7 +26,7 @@ internal sealed class LspServer
     {
         _rpc = new JsonRpc(input, output);
         _workspace = new Workspace(Log);
-        _preview = new PreviewManager(_rpc, _workspace, uri => _documents.TryGetValue(uri, out var text) ? text : null, Log);
+        _preview = new PreviewManager(_rpc, _workspace, uri => _documents.TryGetValue(uri, out var text) ? text : null, Log, OnLayoutFindings);
     }
 
     private void Log(string message) =>
@@ -369,6 +370,34 @@ internal sealed class LspServer
 
     // ------------------------------------------------------------------ diagnostics, code actions
 
+    /// <summary>What the layout checks of the Variants view found, with the text they were made for.</summary>
+    private readonly ConcurrentDictionary<string, (string Text, IReadOnlyList<LayoutFinding> Findings)> _layout = new();
+
+    private void OnLayoutFindings(string uri, string text, IReadOnlyList<LayoutFinding> findings)
+    {
+        if (findings.Count > 0) _layout[uri] = (text, findings);
+        else if (!_layout.TryRemove(uri, out _)) return;
+        ScheduleDiagnostics(uri);
+    }
+
+    /// <summary>The layout findings as diagnostics of the current text: the name of the element is underlined.</summary>
+    private IEnumerable<XamlDiagnostic> LayoutDiagnostics(string uri, string text)
+    {
+        if (!_layout.TryGetValue(uri, out var layout)) yield break;
+        var document = XamlDocument.Parse(text);
+        foreach (var finding in layout.Findings)
+        {
+            if (LayoutChecks.Follow(layout.Text, text, finding.Offset) is not int offset) continue;
+            var node = document.FindElementStartingAt(offset);
+            if (node == null || node.Element.NameEnd <= offset + 1) continue;
+            yield return new XamlDiagnostic
+            {
+                Start = offset + 1, Length = node.Element.NameEnd - offset - 1, Code = finding.Code, Message = finding.Message,
+                Severity = finding.IsWarning ? DiagnosticSeverity.Warning : DiagnosticSeverity.Information,
+            };
+        }
+    }
+
     private void ScheduleDiagnostics(string uri)
     {
         var cts = new CancellationTokenSource();
@@ -386,6 +415,7 @@ internal sealed class LspServer
                 var (service, _) = await ServiceAsync(uri).ConfigureAwait(false);
                 var diagnostics = _workspace.Settings.Diagnostics ? service.GetDiagnostics(text) : new List<XamlDiagnostic>();
                 if (cts.IsCancellationRequested) return;
+                if (_workspace.Settings.Diagnostics) diagnostics.AddRange(LayoutDiagnostics(uri, text));
                 var array = new JsonArray();
                 foreach (var d in diagnostics)
                 {

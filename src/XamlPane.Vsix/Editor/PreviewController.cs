@@ -88,6 +88,15 @@ namespace XamlPane.Editor
         private bool _sourceElementStale;  // the preview changed: outline the caret's element again after the next frame
         private int _sourceElementRequest;
 
+        // The Variants view: its pictures are requested again a moment after the live preview took an edit.
+        private static readonly TimeSpan VariantsSettling = TimeSpan.FromMilliseconds(400);
+        private readonly DispatcherTimer _variantsThrottle;
+        private readonly List<VariantResult> _variantResults = new List<VariantResult>();
+        private int _variantsRequest;
+        private int _variantsExpected;
+        private ITextSnapshot? _variantsSnapshot;
+        private readonly System.Diagnostics.Stopwatch _variantsClock = new System.Diagnostics.Stopwatch();
+
         public PreviewController(IWpfTextView view, string filePath, PreviewPane pane)
         {
             _view = view;
@@ -127,6 +136,42 @@ namespace XamlPane.Editor
                     .FileAndForget("xamlpane/previewer/sourceElement");
             };
             _view.Caret.PositionChanged += OnCaretMoved;
+
+            _variantsThrottle = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = VariantsSettling };
+            _variantsThrottle.Tick += (_, __) =>
+            {
+                _variantsThrottle.Stop();
+                RequestVariants();
+            };
+            _pane.Variants.Selection = VariantSelection.Parse(Options.Variants);
+            _pane.Variants.SelectionChanged += selection =>
+            {
+                var options = Options;
+                options.Variants = selection.ToString();
+                if (!ReferenceEquals(options, PreviewerOptions.Defaults)) options.SaveSettingsToStorage();
+                ScheduleVariants();
+            };
+            _pane.VariantsVisibleChanged += (_, __) =>
+            {
+                if (_pane.VariantsVisible)
+                {
+                    // Another document may have changed the conditions meanwhile.
+                    _pane.Variants.Selection = VariantSelection.Parse(Options.Variants);
+                    RequestVariants();
+                }
+                else StopVariants();
+            };
+            _pane.Variants.VariantOpened += variant =>
+            {
+                _pane.ShowVariants(false);
+                _pane.SelectConditions(variant.Theme, variant.FormFactor);
+            };
+            _pane.Variants.IssueOpened += offset =>
+            {
+                var snapshot = _variantsSnapshot;
+                if (snapshot == null || offset > snapshot.Length) return;
+                MoveCaret(new SnapshotPoint(snapshot, offset).TranslateTo(_view.TextBuffer.CurrentSnapshot, PointTrackingMode.Negative));
+            };
 
             _view.TextBuffer.Changed += OnTextChanged;
             BuildMonitor.BuildStarted += OnBuildStarted;
@@ -332,6 +377,8 @@ namespace XamlPane.Editor
                 session.ProcessStarted += pid => OnUi(generation, () => AttachDebugger(pid));
             session.XamlResultReceived += result => OnUi(generation, () => OnXamlResult(result));
             session.FrameReceived += frame => OnUi(generation, () => OnFrame(session, frame));
+            session.VariantReceived += variant => OnUi(generation, () => OnVariant(variant));
+            _pane.Variants.SetCultures(SatelliteCultures.Find(parameters));
             _session = session;
 
             PreviewerExitInfo exit;
@@ -420,6 +467,13 @@ namespace XamlPane.Editor
                 var text = result.Exception != null
                     ? $"{result.Exception.ExceptionType}: {FirstLine(result.Exception.Message)}"
                     : FirstLine(result.Error);
+                if (location != null && _sentMap?.ToOriginalOffset(location.Value.Line, location.Value.Position) is int offset)
+                {
+                    // The position is one in the sent text, which may have a theme injected before it.
+                    var before = _sentMap.Original.Substring(0, offset);
+                    location = (before.Count(c => c == '\n') + 1, offset - (before.LastIndexOf('\n') + 1) + 1);
+                    text = XamlSourceMap.WithoutPosition(text);
+                }
                 if (location != null) text = $"Line {location.Value.Line}, position {location.Value.Position}: {text}";
                 _pane.SetStatus(PreviewStatus.XamlError, text);
                 _pane.ShowError(text, location);
@@ -431,6 +485,7 @@ namespace XamlPane.Editor
                 _pane.ShowError(null, null);
                 _sentLoaded = true;
                 _sourceElementStale = true;
+                ScheduleVariants();
             }
         }
 
@@ -493,6 +548,51 @@ namespace XamlPane.Editor
             _sentDocument = null;
             _sentLoaded = false;
             _ = session.UpdateXamlAsync(map.SentText, _xamlProjectPath);
+        }
+
+        private void ScheduleVariants()
+        {
+            if (!_pane.VariantsVisible) return;
+            _variantsThrottle.Stop();
+            _variantsThrottle.Start();
+        }
+
+        /// <summary>Asks the host for the pictures of the Variants view, for the text the live preview shows.</summary>
+        private void RequestVariants()
+        {
+            var session = _session;
+            // Not loaded (yet): OnXamlResult comes back here when it is.
+            if (_disposed || !_pane.VariantsVisible || session == null || !session.IsConnected || !_sentLoaded || _sentMap == null) return;
+            var variants = _pane.Variants.Selection.Create();
+            var scale = _pane.MonitorDpi / 96.0;
+            _variantResults.Clear();
+            _variantsExpected = variants.Count;
+            _variantsSnapshot = _sentSnapshot;
+            _variantsClock.Restart();
+            _pane.Variants.Begin(variants);
+            _variantsRequest = session.RenderVariants(_sentMap.Original, _xamlProjectPath, variants, Options.CreateThemeSettings,
+                (int)(VariantsView.PictureWidth * scale), (int)(VariantsView.PictureHeight * scale), scale);
+        }
+
+        private void OnVariant(VariantResult result)
+        {
+            if (!_pane.VariantsVisible || result.RequestId != _variantsRequest) return;
+            _pane.Variants.Show(result);
+            _variantResults.Add(result);
+            if (_variantResults.Count < _variantsExpected || _variantsSnapshot == null) return;
+
+            // All there: the problems go to the editor and the Error List.
+            OutputLog.Write(LogVerbosity.Debug, $"{Path.GetFileName(_filePath)}: {_variantsExpected} variants after {_variantsClock.ElapsedMilliseconds} ms, {_variantResults.Sum(r => r.Issues.Count)} problems");
+            XamlPane.Language.XamlDiagnosticsService.TryGet(_view.TextBuffer)?.SetLayoutFindings(_variantsSnapshot, LayoutChecks.Merge(_variantResults));
+        }
+
+        /// <summary>The view was closed: nothing checks the layout any more, so its findings go too.</summary>
+        private void StopVariants()
+        {
+            _variantsThrottle.Stop();
+            _variantsRequest = 0;
+            _variantResults.Clear();
+            XamlPane.Language.XamlDiagnosticsService.TryGet(_view.TextBuffer)?.SetLayoutFindings(null, Array.Empty<LayoutFinding>());
         }
 
         private void SendDpi()
@@ -930,6 +1030,7 @@ namespace XamlPane.Editor
             _disposed = true;
             _editThrottle.Stop();
             _caretThrottle.Stop();
+            _variantsThrottle.Stop();
             _view.Caret.PositionChanged -= OnCaretMoved;
             _projectRetry.Stop();
             SolutionMonitor.ProjectsChanged -= OnProjectsChanged;

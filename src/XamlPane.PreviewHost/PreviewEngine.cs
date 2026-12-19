@@ -46,6 +46,9 @@ namespace XamlPane.PreviewHost
     {
         private const BindingFlags AnyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
+        /// <summary>Largest side of a frame (see HostWireConstants.MaxBody).</summary>
+        public const int MaxPixels = 4096;
+
         private object _loader = null!;
         private MethodInfo _loadMethod = null!;
         private MethodInfo? _createPreviewWithControl;
@@ -120,57 +123,70 @@ namespace XamlPane.PreviewHost
         /// <summary>Loads a document and makes it the current preview. On failure the previous preview stays.</summary>
         public XamlLoadError? Load(string xaml, string? assemblyPath, string? projectPath)
         {
-            Window window;
-            object loaded;
-            try
-            {
-                // Unlike the designer host, no PlatformManager.DesignerMode(): that asks the windowing platform for
-                // "embeddable" windows, which the headless platform doesn't have. Its plain windows are offscreen anyway.
-                {
-                    Uri? baseUri = null;
-                    Assembly? assembly = null;
-                    if (!string.IsNullOrEmpty(assemblyPath))
-                    {
-                        baseUri = new Uri("avares://" + Path.GetFileNameWithoutExtension(assemblyPath)
-                                          + (string.IsNullOrEmpty(projectPath) ? "/Fake.xaml" : projectPath));
-                        assembly = AssemblyLoading.Load(assemblyPath!);
-                    }
-                    var compiledBindings = assembly?.GetCustomAttributes<AssemblyMetadataAttribute>()
-                        .FirstOrDefault(a => a.Key == "AvaloniaUseCompiledBindingsByDefault")?.Value;
-                    var configuration = new RuntimeXamlLoaderConfiguration
-                    {
-                        LocalAssembly = assembly,
-                        DesignMode = true,
-                        UseCompiledBindingsByDefault = bool.TryParse(compiledBindings, out var cb) && cb,
-                    };
-                    // Line/column of each element, for Ctrl+Click (Avalonia 11.1 and later).
-                    typeof(RuntimeXamlLoaderConfiguration).GetProperty("CreateSourceInfo")?.SetValue(configuration, true);
-                    using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xaml));
-                    loaded = InvokeOn(_loadMethod, _loader, new RuntimeXamlLoaderDocument(baseUri, stream), configuration);
-                    var control = _createPreviewWithControl != null
-                        ? (Control)Invoke(_createPreviewWithControl, loaded)
-                        : CreatePreviewControl(loaded);
-                    window = control as Window ?? new Window { Content = control };
-                    Invoke(_applyDesignModeProperties, window, control);
-                    if (!window.IsSet(Window.SizeToContentProperty))
-                    {
-                        if (double.IsNaN(window.Width)) window.SizeToContent |= SizeToContent.Width;
-                        if (double.IsNaN(window.Height)) window.SizeToContent |= SizeToContent.Height;
-                    }
-                }
-                window.Show();
-                HeadlessApi.SetRenderScaling(window, _scaling);
-            }
-            catch (Exception ex)
-            {
-                return Describe(ex);
-            }
-
+            var error = CreateWindow(xaml, assemblyPath, projectPath, _scaling, null, out var window, out var loaded);
+            if (error != null) return error;
             var old = _window;
             _window = window;
             Root = loaded;
             try { old?.Close(); } catch { /* the old window's own code may throw */ }
             return null;
+        }
+
+        /// <summary>
+        /// Loads a document into an offscreen window of its own and shows it. <paramref name="prepare"/> runs after the
+        /// design-time properties were applied and before the window is shown.
+        /// </summary>
+        public XamlLoadError? CreateWindow(string xaml, string? assemblyPath, string? projectPath, double scaling, Action<Window>? prepare,
+            out Window window, out object loaded)
+        {
+            window = null!;
+            loaded = null!;
+            Window? created = null;
+            try
+            {
+                // Unlike the designer host, no PlatformManager.DesignerMode(): that asks the windowing platform for
+                // "embeddable" windows, which the headless platform doesn't have. Its plain windows are offscreen anyway.
+                Uri? baseUri = null;
+                Assembly? assembly = null;
+                if (!string.IsNullOrEmpty(assemblyPath))
+                {
+                    baseUri = new Uri("avares://" + Path.GetFileNameWithoutExtension(assemblyPath)
+                                      + (string.IsNullOrEmpty(projectPath) ? "/Fake.xaml" : projectPath));
+                    assembly = AssemblyLoading.Load(assemblyPath!);
+                }
+                var compiledBindings = assembly?.GetCustomAttributes<AssemblyMetadataAttribute>()
+                    .FirstOrDefault(a => a.Key == "AvaloniaUseCompiledBindingsByDefault")?.Value;
+                var configuration = new RuntimeXamlLoaderConfiguration
+                {
+                    LocalAssembly = assembly,
+                    DesignMode = true,
+                    UseCompiledBindingsByDefault = bool.TryParse(compiledBindings, out var cb) && cb,
+                };
+                // Line/column of each element, for Ctrl+Click (Avalonia 11.1 and later).
+                typeof(RuntimeXamlLoaderConfiguration).GetProperty("CreateSourceInfo")?.SetValue(configuration, true);
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xaml));
+                loaded = InvokeOn(_loadMethod, _loader, new RuntimeXamlLoaderDocument(baseUri, stream), configuration);
+                var control = _createPreviewWithControl != null
+                    ? (Control)Invoke(_createPreviewWithControl, loaded)
+                    : CreatePreviewControl(loaded);
+                created = control as Window ?? new Window { Content = control };
+                Invoke(_applyDesignModeProperties, created, control);
+                prepare?.Invoke(created);
+                if (!created.IsSet(Window.SizeToContentProperty))
+                {
+                    if (double.IsNaN(created.Width)) created.SizeToContent |= SizeToContent.Width;
+                    if (double.IsNaN(created.Height)) created.SizeToContent |= SizeToContent.Height;
+                }
+                created.Show();
+                HeadlessApi.SetRenderScaling(created, scaling);
+                window = created;
+                return null;
+            }
+            catch (Exception ex)
+            {
+                try { created?.Close(); } catch { /* it never opened */ }
+                return Describe(ex);
+            }
         }
 
         /// <summary>What Avalonia 11's designer shows for a loaded document (Design.CreatePreviewWithControl in 12).</summary>
@@ -229,13 +245,17 @@ namespace XamlPane.PreviewHost
         /// <summary>Renders the current preview with xamlpane' own pipeline (no compositor frame, no transport).</summary>
         public RenderedFrame? Render()
         {
-            var window = _window;
-            if (window == null) return null;
+            return _window == null ? null : Render(_window, _scaling);
+        }
+
+        /// <summary>Renders any window of this host at <paramref name="scaling"/>.</summary>
+        public RenderedFrame Render(Window window, double scaling)
+        {
             window.UpdateLayout();
             var size = window.ClientSize;
-            var width = Math.Max(1, Math.Min(4096, (int)Math.Ceiling(size.Width * _scaling)));
-            var height = Math.Max(1, Math.Min(4096, (int)Math.Ceiling(size.Height * _scaling)));
-            using var bitmap = RenderScaled(window, new PixelSize(width, height), _scaling);
+            var width = Math.Max(1, Math.Min(MaxPixels, (int)Math.Ceiling(size.Width * scaling)));
+            var height = Math.Max(1, Math.Min(MaxPixels, (int)Math.Ceiling(size.Height * scaling)));
+            using var bitmap = RenderScaled(window, new PixelSize(width, height), scaling);
             var stride = width * 4;
             var pixels = new byte[stride * height];
             var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
@@ -252,7 +272,7 @@ namespace XamlPane.PreviewHost
                 Width = width,
                 Height = height,
                 Stride = stride,
-                Scaling = _scaling,
+                Scaling = scaling,
                 Format = bitmap.Format == PixelFormat.Rgba8888 ? (byte)1 : (byte)0,
                 Pixels = pixels,
             };

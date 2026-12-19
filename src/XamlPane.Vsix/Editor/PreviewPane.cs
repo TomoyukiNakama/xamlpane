@@ -49,17 +49,12 @@ namespace XamlPane.Editor
         private Button _orientationButton = null!;
         private Button _swapButton = null!;
 
-        /// <summary>Form factor presets (logical pixels, portrait for handhelds).</summary>
-        public static readonly (string Name, DesignSize? Size)[] FormFactors =
-        {
-            ("Design size", null),
-            ("Small phone", new DesignSize(360, 640)),
-            ("Phone", new DesignSize(390, 844)),
-            ("Tablet", new DesignSize(820, 1180)),
-            ("720p", new DesignSize(1280, 720)),
-            ("1080p", new DesignSize(1920, 1080)),
-            ("4K", new DesignSize(3840, 2160)),
-        };
+        private Button _variantsButton = null!;
+        private readonly ScrollViewer _scroller;
+
+        /// <summary>The document under several conditions at once; covers the live preview while it is shown.</summary>
+        public VariantsView Variants { get; } = new VariantsView { Visibility = Visibility.Collapsed };
+
         private readonly Image _image = new Image { Stretch = Stretch.None, Focusable = true };
         private readonly Grid _imageHost = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         // The overlay has no background: only the selection's body and handles take the mouse.
@@ -90,7 +85,6 @@ namespace XamlPane.Editor
         private const double MaxFitZoom = 4;
         private double _fitKind = FitZoomValue; // one of the values above, when IsFitMode
 
-        private readonly ScrollViewer _scroller;
         private WriteableBitmap? _bitmap;
         private Size? _logicalSize; // size of the previewed content in Avalonia units
         private double _shownZoom = 1; // zoom of the displayed frame; differs from Zoom until the host has rendered the new one
@@ -147,6 +141,9 @@ namespace XamlPane.Editor
                     toolbar.Children.Add(_rotateButton);
                 }
             }
+            _variantsButton = MakeButton("Variants", "Show the document in several themes, sizes, text sizes and languages at once, and check the layout of each",
+                () => ShowVariants(!VariantsVisible));
+            toolbar.Children.Add(_variantsButton);
             toolbar.Children.Add(MakeButton("↻", "Restart previewer", () => RestartRequested?.Invoke(this, EventArgs.Empty)));
             toolbar.Children.Add(MakeButton("Log", "Show the previewer output", () => ShowLogRequested?.Invoke(this, EventArgs.Empty)));
             _debugButton = MakeButton("Debug", "Restart the previewer under the Visual Studio debugger (developer mode)",
@@ -203,6 +200,7 @@ namespace XamlPane.Editor
             scroller.SetResourceReference(StyleProperty, VsResourceKeys.ScrollViewerStyleKey);
             var center = new Grid();
             center.Children.Add(scroller);
+            center.Children.Add(Variants);
             center.Children.Add(_placeholder);
             Children.Add(center); // LastChildFill
 
@@ -214,7 +212,7 @@ namespace XamlPane.Editor
                     new ComboItem<double>(FitAllZoomValue, "Fit all"),
                 }
                 .Concat(ZoomLevels.Select(z => new ComboItem<double>(z, $"{z * 100:0}%"))).ToList();
-            _sizeCombo.ItemsSource = FormFactors.Select((f, i) => new ComboItem<int>(i, f.Size == null ? f.Name : $"{f.Name} ({f.Size})")).ToList();
+            _sizeCombo.ItemsSource = FormFactor.All.Select((f, i) => new ComboItem<int>(i, f.Size == null ? f.Name : $"{f.Name} ({f.Size})")).ToList();
             _sizeCombo.SelectedIndex = 0;
             _sizeCombo.SelectionChanged += (_, __) =>
             {
@@ -364,10 +362,38 @@ namespace XamlPane.Editor
 
         private void RaiseDesignSize()
         {
-            var size = _sizeCombo.SelectedItem is ComboItem<int> item ? FormFactors[item.Value].Size : null;
+            var size = _sizeCombo.SelectedItem is ComboItem<int> item ? FormFactor.All[item.Value].Size : null;
             _rotateButton.IsEnabled = size != null;
             if (size != null && _rotated) size = size.Value.Rotated;
             DesignSizeChanged?.Invoke(this, size);
+        }
+
+        public bool VariantsVisible => Variants.Visibility == Visibility.Visible;
+
+        /// <summary>The Variants view was opened or closed.</summary>
+        public event EventHandler? VariantsVisibleChanged;
+
+        public void ShowVariants(bool show)
+        {
+            if (VariantsVisible == show) return;
+            Variants.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            // Hidden, not collapsed: "Fit" keeps following the size of the pane.
+            _scroller.Visibility = show ? Visibility.Hidden : Visibility.Visible;
+            _variantsButton.FontWeight = show ? FontWeights.Bold : FontWeights.Normal;
+            VariantsVisibleChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>Sets theme and form factor of the live preview, as if chosen in the toolbar.</summary>
+        public void SelectConditions(PreviewerTheme theme, FormFactor formFactor)
+        {
+            _themeCombo.SelectedItem = ((IEnumerable<ComboItem<PreviewerTheme>>)_themeCombo.ItemsSource).First(i => i.Value == theme);
+            var index = Array.IndexOf(FormFactor.All.ToArray(), formFactor);
+            if (_sizeCombo.SelectedIndex != index) _sizeCombo.SelectedIndex = index; // (un-rotates)
+            else if (_rotated)
+            {
+                _rotated = false;
+                RaiseDesignSize();
+            }
         }
 
         /// <summary>Reflects the editor layout on the toolbar buttons.</summary>

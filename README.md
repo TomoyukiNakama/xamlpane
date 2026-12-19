@@ -25,6 +25,13 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
   outlined in the preview. The **Select / Interact** button of the preview chooses what a click does: in *Select*
   the application does not get it (Alt+Click passes one on, to open a tab or a drop-down), in *Interact* it does
   (Ctrl+Click selects). The outlines carry the element's name; a long one is cut off, and the names can be turned off.
+- **Variants**: the document in several conditions at once, updated as you type: light and dark, phone, tablet and
+  other sizes, large text (150%), and the languages the application has resources for. Click one to open it in the
+  live preview.
+- **Layout checks** of what was actually rendered, in every variant shown: text that is cut off (XP021), elements
+  that do not fit and cannot be scrolled to (XP022), overlapping texts (XP023), low contrast (XP024), touch targets
+  that are too small (XP025). They are marked in the picture and reported at the element in the XAML, with the
+  variants they occur in, while the Variants view is open.
 - **Design in the preview**: drop controls from the toolbox onto the preview; move elements by dragging and resize
   them with handles (Canvas position, order in a StackPanel / WrapPanel / DockPanel, or Margin).
 - **Completion** for elements, properties, attached properties, events, enum values, markup extensions, bindings
@@ -34,7 +41,7 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 - **Editor commands in Visual Studio**: F12 also goes into types and members without source in the solution
   (the framework, packages: metadata or decompiled source, as in C#), F7 opens the code-behind, Shift+F7 toggles
   the Design view in the same tab.
-- **Diagnostics** (XP001…XP020) with quick fixes, and **refactorings**: extract shared properties into a style,
+- **Diagnostics** of the XAML itself (XP001…XP020) with quick fixes, and **refactorings**: extract shared properties into a style,
   move a brush or DataTemplate to the resources, remove redundant values across a document.
 - Document outline, breadcrumbs, toolbox, style indicators, colour swatches, colour schemes for XAML.
 - Snippets and item templates (Window, UserControl, TemplatedControl, Styles, ResourceDictionary, converters).

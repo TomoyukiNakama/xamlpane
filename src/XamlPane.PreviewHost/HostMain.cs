@@ -79,6 +79,7 @@ namespace XamlPane.PreviewHost
         private readonly string _pipeName;
         private readonly CancellationTokenSource _exit = new CancellationTokenSource();
         private WireChannel _channel = null!;
+        private VariantRenderer _variants = null!;
         private DispatcherTimer _timer = null!;
         private byte[]? _lastPixels;
         private int _lastWidth, _lastHeight;
@@ -108,6 +109,7 @@ namespace XamlPane.PreviewHost
                 return 5;
             }
             _channel = new WireChannel(pipe);
+            _variants = new VariantRenderer(_engine, _channel.Send);
             _channel.Send(new WireWriter(HostMessageKind.Started)
                 .Int(HostWireConstants.ProtocolVersion)
                 .String(AssemblyResolver.AvaloniaVersion() ?? typeof(AvaloniaObject).Assembly.GetName().Version?.ToString()));
@@ -221,6 +223,9 @@ namespace XamlPane.PreviewHost
                         _channel.Send(HitTester.FindElements(_engine, candidates, id));
                         break;
                     }
+                    case HostMessageKind.RenderVariants:
+                        _variants.Start(VariantRequest.Read(m));
+                        return; // the live preview did not change
                 }
             }
             catch (Exception ex)

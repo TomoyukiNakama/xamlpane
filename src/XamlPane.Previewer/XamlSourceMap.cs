@@ -69,6 +69,13 @@ namespace XamlPane.Previewer
         }
 
         /// <summary>
+        /// A compiler message without the position at its end ("... Line 35, position 8."): that is one in the sent text,
+        /// other than the line shown to the user when something was injected before it.
+        /// </summary>
+        public static string WithoutPosition(string message) =>
+            System.Text.RegularExpressions.Regex.Replace(message, @"\s*Line \d+, position \d+\.?\s*$", "");
+
+        /// <summary>
         /// The way there: where the element start tag at <paramref name="tagStart"/> of the original text (name ending
         /// at <paramref name="nameEnd"/>) is in the sent text, as the designer reports positions. The root element is
         /// line 0 (the designer gives the root object no source info).
