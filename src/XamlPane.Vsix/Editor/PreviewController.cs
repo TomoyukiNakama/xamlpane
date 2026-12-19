@@ -288,6 +288,15 @@ namespace XamlPane.Editor
                 return;
             }
 
+            // An app whose packages are not restored yet (a project just created) doesn't look like an Avalonia app: don't
+            // host its XAML in an unrelated app of the solution meanwhile.
+            if (preferred == null && CanRetryProjects && xamlProject.IsExecutable
+                && !candidates.Any(p => string.Equals(p.FilePath, xamlProject.FilePath, StringComparison.OrdinalIgnoreCase)))
+            {
+                SetupError($"Waiting for '{xamlProject.Name}' to be loaded and its packages to be restored.", waitForProjects: true);
+                return;
+            }
+
             // 2. Parameters.
             PreviewerParameters parameters;
             if (generation != _generation) return;
@@ -771,6 +780,9 @@ namespace XamlPane.Editor
             return _generation;
         }
 
+        private bool CanRetryProjects =>
+            DateTime.UtcNow - SolutionMonitor.LastChangeUtc < ProjectLoadRetryWindow && _projectRetries < MaxProjectLoadRetries;
+
         private void SetupError(string message, bool waitForProjects = false)
         {
             _pane.SetStatus(PreviewStatus.SetupError, message);
@@ -779,7 +791,7 @@ namespace XamlPane.Editor
 
             _waitingForProjects = true;
             // Right after a solution load, project properties may simply not be evaluated yet: poll for a while.
-            if (DateTime.UtcNow - SolutionMonitor.LastChangeUtc < ProjectLoadRetryWindow && _projectRetries < MaxProjectLoadRetries)
+            if (CanRetryProjects)
             {
                 _projectRetries++;
                 _projectRetry.Interval = TimeSpan.FromSeconds(3);

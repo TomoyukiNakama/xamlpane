@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No content: OfficialTemplateWizard runs `dotnet new avalonia.mvvm`, AvaloniaUI's own template. -->
+<VSTemplate Version="3.0.0" Type="ProjectGroup" xmlns="http://schemas.microsoft.com/developer/vstemplate/2005">
+  <TemplateData>
+    <Name>Avalonia MVVM App (XamlPane)</Name>
+    <Description>A desktop application using the MVVM pattern. Created with AvaloniaUI's official template (dotnet new avalonia.mvvm). XamlPane is unofficial; Avalonia&#174; is a registered trademark of AvaloniaUI O&#220;.</Description>
+    <Icon>Icon.png</Icon>
+    <ProjectType>CSharp</ProjectType>
+    <LanguageTag>C#</LanguageTag>
+    <PlatformTag>Windows</PlatformTag>
+    <PlatformTag>Linux</PlatformTag>
+    <PlatformTag>macOS</PlatformTag>
+    <ProjectTypeTag>Desktop</ProjectTypeTag>
+    <SortOrder>11</SortOrder>
+    <DefaultName>AvaloniaMvvmApp</DefaultName>
+    <ProvideDefaultName>true</ProvideDefaultName>
+    <CreateNewFolder>true</CreateNewFolder>
+    <LocationField>Enabled</LocationField>
+    <EnableLocationBrowseButton>true</EnableLocationBrowseButton>
+  </TemplateData>
+  <TemplateContent>
+    <ProjectCollection />
+    <CustomParameters>
+      <CustomParameter Name="$xamlpane_template$" Value="avalonia.mvvm" />
+    </CustomParameters>
+  </TemplateContent>
+  <WizardExtension>
+    <Assembly>XamlPane.Vsix</Assembly>
+    <FullClassName>XamlPane.Services.OfficialTemplateWizard</FullClassName>
+  </WizardExtension>
+</VSTemplate>

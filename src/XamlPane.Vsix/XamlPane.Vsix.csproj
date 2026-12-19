@@ -27,6 +27,8 @@
   <ItemGroup>
     <!-- 17.0 SDK = loads in every Visual Studio 2022 (17.x) and Visual Studio 2026 (18.x). -->
     <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.0.32112.339" ExcludeAssets="runtime" />
+    <!-- IWizard, for the project templates (shipped with Visual Studio). -->
+    <PackageReference Include="Microsoft.VisualStudio.TemplateWizardInterface" Version="17.0.31902.203" ExcludeAssets="runtime" PrivateAssets="all" />
     <!-- Roslyn's workspace (go to definition of framework types, i.e. metadata as source). Visual Studio ships it:
          compile against the 17.0 version only. -->
     <PackageReference Include="Microsoft.VisualStudio.LanguageServices" Version="4.0.1" ExcludeAssets="runtime" PrivateAssets="all" />
@@ -53,6 +55,7 @@
     <None Remove="Templates\**" />
     <Page Remove="Templates\**" />
     <XamlPaneItemTemplateDir Include="$([System.IO.Directory]::GetDirectories('$(MSBuildThisFileDirectory)Templates\ItemTemplates'))" />
+    <XamlPaneProjectTemplateDir Include="$([System.IO.Directory]::GetDirectories('$(MSBuildThisFileDirectory)Templates\ProjectTemplates'))" />
     <Content Include="Templates\Snippets\CSharp\*.snippet" IncludeInVSIX="true" VSIXSubPath="Snippets\CSharp" />
     <Content Include="Templates\Snippets\Xaml\*.snippet" IncludeInVSIX="true" VSIXSubPath="Snippets\Xaml" />
     <Content Include="Templates\Snippets.pkgdef" IncludeInVSIX="true" VSIXSubPath="." />
@@ -81,16 +84,21 @@
   </Target>
 
   <!-- Each Templates\ItemTemplates\<Name> folder becomes ItemTemplates\CSharp\XamlPane\<Name>.zip in the VSIX
-       ("XamlPane" is the category shown in Add New Item). -->
+       ("XamlPane" is the category shown in Add New Item), and Templates\ProjectTemplates\<Name> likewise. -->
   <Target Name="XamlPaneZipItemTemplates" BeforeTargets="GetVsixSourceItems;CreateVsixContainer" DependsOnTargets="">
     <PropertyGroup>
       <_XamlPaneTemplateZipDir>$(IntermediateOutputPath)ItemTemplates\</_XamlPaneTemplateZipDir>
+      <_XamlPaneProjectZipDir>$(IntermediateOutputPath)ProjectTemplates\</_XamlPaneProjectZipDir>
     </PropertyGroup>
-    <MakeDir Directories="$(_XamlPaneTemplateZipDir)" />
+    <MakeDir Directories="$(_XamlPaneTemplateZipDir);$(_XamlPaneProjectZipDir)" />
     <ZipDirectory SourceDirectory="%(XamlPaneItemTemplateDir.Identity)"
                   DestinationFile="$(_XamlPaneTemplateZipDir)%(XamlPaneItemTemplateDir.Filename).zip"
                   Overwrite="true" />
+    <ZipDirectory SourceDirectory="%(XamlPaneProjectTemplateDir.Identity)"
+                  DestinationFile="$(_XamlPaneProjectZipDir)%(XamlPaneProjectTemplateDir.Filename).zip"
+                  Overwrite="true" />
     <ItemGroup>
+      <VSIXSourceItem Include="$(_XamlPaneProjectZipDir)*.zip" VSIXSubPath="ProjectTemplates\CSharp\XamlPane" />
       <VSIXSourceItem Include="$(_XamlPaneTemplateZipDir)*.zip" VSIXSubPath="ItemTemplates\CSharp\XamlPane" />
     </ItemGroup>
   </Target>

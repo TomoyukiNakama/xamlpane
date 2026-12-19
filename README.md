@@ -44,10 +44,32 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 - **Diagnostics** of the XAML itself (XP001…XP020) with quick fixes, and **refactorings**: extract shared properties into a style,
   move a brush or DataTemplate to the resources, remove redundant values across a document.
 - Document outline, breadcrumbs, toolbox, style indicators, colour swatches, colour schemes for XAML.
+- **New projects in Visual Studio**: *Create a new project* lists "Avalonia App", "Avalonia MVVM App" and "Avalonia Cross
+  Platform Application" (desktop, Android, iOS, browser), each marked *(XamlPane)*. They run AvaloniaUI's own `dotnet new`
+  templates; see [Creating a project](#creating-a-project).
 - Snippets and item templates (Window, UserControl, TemplatedControl, Styles, ResourceDictionary, converters).
 
-XamlPane previews and edits XAML; it does not create projects. Create your application with the official templates
-(`dotnet new install Avalonia.Templates`) and open it in XamlPane.
+## Creating a project
+
+XamlPane has no project templates of its own: projects come from AvaloniaUI's official templates
+([Avalonia.Templates](https://www.nuget.org/packages/Avalonia.Templates)).
+
+**In Visual Studio**: *File > New > Project*, search for "avalonia" and pick an entry marked *(XamlPane)*. If the official
+templates are not installed yet, XamlPane asks before it installs them. The entries are there because the official C#
+templates themselves **do not appear in Visual Studio**: since version 12.1.1 they are hidden there on purpose
+([Avalonia.Templates #353](https://github.com/AvaloniaUI/Avalonia.Templates/pull/353)), so after
+`dotnet new install` only the F# ones are listed, however often Visual Studio is restarted. (AvaloniaUI's own extension,
+Avalonia for Visual Studio, brings a separate set of templates.)
+
+**On the command line** (also for VS Code), then open the folder or the solution:
+
+    dotnet new install Avalonia.Templates
+    dotnet new avalonia.app -o MyApp        # desktop
+    dotnet new avalonia.mvvm -o MyApp       # desktop, MVVM
+    dotnet new avalonia.xplat -o MyApp      # desktop, Android, iOS and browser
+
+Android and iOS also need their .NET workloads (`dotnet workload install android ios`). Build the application once; the
+preview uses the desktop application of a cross-platform solution.
 
 ## Screenshots
 
@@ -133,8 +155,13 @@ Avalonia® アプリケーション向けの非公式な XAML プレビューア
 - **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（プレビューのクリックで要素と XAML を選択。ツールバーの Select / Interact で、クリックをアプリに渡すかを切り替え。枠の要素名は長いと省略され、非表示にもできます）、プレビュー上での配置・移動・
   サイズ変更、補完、定義へ移動（Visual Studio では F12 でフレームワークの型へも移動、F7 でコードビハインド、Shift+F7 で Design 表示の切り替え）、診断とクイックフィックス、リファクタリング、アウトライン、ツールボックス、配色スキーム、
   スニペット、項目テンプレート。
-- **プロジェクトの作成**: XamlPane はプロジェクトテンプレートを持ちません。プロジェクトは公式テンプレート
-  （`dotnet new install Avalonia.Templates`）で作成し、XamlPane で開いてください。
+- **プロジェクトの作成**: 公式テンプレート（`Avalonia.Templates`）から作成します。
+  - **Visual Studio**: 「新しいプロジェクトの作成」で「avalonia」を検索し、末尾に *(XamlPane)* と付いた項目を選びます
+    （App、MVVM App、Cross Platform Application）。公式テンプレートを実行する入口で、未導入なら確認のうえ導入します。
+    公式の C# テンプレート自体は、12.1.1 以降 Visual Studio の一覧に**表示されません**（公式側の仕様。`dotnet new install` 後に
+    再起動しても F# 用だけが出ます。公式の Visual Studio 拡張は別に専用のテンプレートを持っています）。
+  - **コマンドライン / VS Code**: `dotnet new install Avalonia.Templates` の後、`dotnet new avalonia.app -o MyApp`
+    （MVVM は `avalonia.mvvm`、Android / iOS / ブラウザーも含む場合は `avalonia.xplat`）で作成して開きます。
 - 画面の例は上の [Screenshots](#screenshots) を参照してください（Visual Studio 2026）。
 - 管理された PC（AppLocker など）で使う場合は [docs/ENTERPRISE.md](docs/ENTERPRISE.md) を参照してください。
 

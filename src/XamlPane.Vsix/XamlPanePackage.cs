@@ -15,6 +15,8 @@ namespace XamlPane
     // Open *.axaml with the core text editor + the XML language service (completion, outlining, validation).
     [ProvideLanguageExtension(XmlLanguageServiceGuid, ".axaml")]
     [ProvideLanguageExtension(XmlLanguageServiceGuid, ".paml")]
+    // Lets Visual Studio find this assembly by name: the wizard of the project templates.
+    [ProvideBindingPath]
     [ProvideOptionPage(typeof(PreviewerOptions), "XamlPane", "Previewer", 0, 0, true)]
     // Docked next to the Solution Explorer / Toolbox by default.
     [ProvideToolWindow(typeof(Language.XamlPaneOutlineToolWindow), Style = VsDockStyle.Tabbed, Window = "3ae79031-e1bc-11d0-8f78-00a0c9110057")]

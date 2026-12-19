@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No content: OfficialTemplateWizard runs `dotnet new avalonia.xplat`, AvaloniaUI's own template. -->
+<VSTemplate Version="3.0.0" Type="ProjectGroup" xmlns="http://schemas.microsoft.com/developer/vstemplate/2005">
+  <TemplateData>
+    <Name>Avalonia Cross Platform Application (XamlPane)</Name>
+    <Description>An application for desktop, Android, iOS and the browser, using the MVVM pattern. Created with AvaloniaUI's official template (dotnet new avalonia.xplat). XamlPane is unofficial; Avalonia&#174; is a registered trademark of AvaloniaUI O&#220;.</Description>
+    <Icon>Icon.png</Icon>
+    <ProjectType>CSharp</ProjectType>
+    <LanguageTag>C#</LanguageTag>
+    <PlatformTag>Windows</PlatformTag>
+    <PlatformTag>Linux</PlatformTag>
+    <PlatformTag>macOS</PlatformTag>
+    <PlatformTag>Android</PlatformTag>
+    <PlatformTag>iOS</PlatformTag>
+    <ProjectTypeTag>Desktop</ProjectTypeTag>
+    <ProjectTypeTag>Mobile</ProjectTypeTag>
+    <ProjectTypeTag>Web</ProjectTypeTag>
+    <SortOrder>12</SortOrder>
+    <DefaultName>AvaloniaCrossPlatformApp</DefaultName>
+    <ProvideDefaultName>true</ProvideDefaultName>
+    <CreateNewFolder>true</CreateNewFolder>
+    <LocationField>Enabled</LocationField>
+    <EnableLocationBrowseButton>true</EnableLocationBrowseButton>
+  </TemplateData>
+  <TemplateContent>
+    <ProjectCollection />
+    <CustomParameters>
+      <CustomParameter Name="$xamlpane_template$" Value="avalonia.xplat" />
+    </CustomParameters>
+  </TemplateContent>
+  <WizardExtension>
+    <Assembly>XamlPane.Vsix</Assembly>
+    <FullClassName>XamlPane.Services.OfficialTemplateWizard</FullClassName>
+  </WizardExtension>
+</VSTemplate>
