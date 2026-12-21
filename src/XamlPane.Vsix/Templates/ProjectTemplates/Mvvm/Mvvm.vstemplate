@@ -2,8 +2,8 @@
 <!-- No content: OfficialTemplateWizard runs `dotnet new avalonia.mvvm`, AvaloniaUI's own template. -->
 <VSTemplate Version="3.0.0" Type="ProjectGroup" xmlns="http://schemas.microsoft.com/developer/vstemplate/2005">
   <TemplateData>
-    <Name>Avalonia MVVM App (XamlPane)</Name>
-    <Description>A desktop application using the MVVM pattern. Created with AvaloniaUI's official template (dotnet new avalonia.mvvm). XamlPane is unofficial; Avalonia&#174; is a registered trademark of AvaloniaUI O&#220;.</Description>
+    <Name>XamlPane MVVM App</Name>
+    <Description>A desktop application for Avalonia&#174; using the MVVM pattern, created with AvaloniaUI's official template (dotnet new avalonia.mvvm). XamlPane is unofficial; Avalonia is a registered trademark of AvaloniaUI O&#220;.</Description>
     <Icon>Icon.png</Icon>
     <ProjectType>CSharp</ProjectType>
     <LanguageTag>C#</LanguageTag>
@@ -11,11 +11,10 @@
     <PlatformTag>Linux</PlatformTag>
     <PlatformTag>macOS</PlatformTag>
     <ProjectTypeTag>Desktop</ProjectTypeTag>
-    <!-- Project type filter of the New Project dialog: the framework, and this extension. -->
-    <ProjectTypeTag>Avalonia</ProjectTypeTag>
+    <!-- Project type filter of the New Project dialog. Names and tags don't use the Avalonia trademark (see README). -->
     <ProjectTypeTag>XamlPane</ProjectTypeTag>
     <SortOrder>11</SortOrder>
-    <DefaultName>AvaloniaMvvmApp</DefaultName>
+    <DefaultName>MvvmApp</DefaultName>
     <ProvideDefaultName>true</ProvideDefaultName>
     <CreateNewFolder>true</CreateNewFolder>
     <LocationField>Enabled</LocationField>

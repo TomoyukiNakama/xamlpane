@@ -14,7 +14,7 @@ using Microsoft.VisualStudio.TemplateWizard;
 namespace XamlPane.Services
 {
     /// <summary>
-    /// Behind the "(XamlPane)" entries of the New Project dialog. They have no content of their own: the project is
+    /// Behind the "XamlPane ... App" entries of the New Project dialog. They have no content of their own: the project is
     /// created by AvaloniaUI's <c>dotnet new</c> template, which Visual Studio itself does not list, and added to the
     /// solution. (Named in the .vstemplate files.)
     /// </summary>

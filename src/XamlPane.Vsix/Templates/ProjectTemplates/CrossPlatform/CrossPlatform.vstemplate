@@ -2,8 +2,8 @@
 <!-- No content: OfficialTemplateWizard runs `dotnet new avalonia.xplat`, AvaloniaUI's own template. -->
 <VSTemplate Version="3.0.0" Type="ProjectGroup" xmlns="http://schemas.microsoft.com/developer/vstemplate/2005">
   <TemplateData>
-    <Name>Avalonia Cross Platform Application (XamlPane)</Name>
-    <Description>An application for desktop, Android, iOS and the browser, using the MVVM pattern. Created with AvaloniaUI's official template (dotnet new avalonia.xplat). XamlPane is unofficial; Avalonia&#174; is a registered trademark of AvaloniaUI O&#220;.</Description>
+    <Name>XamlPane Cross-Platform App</Name>
+    <Description>An application for Avalonia&#174; on desktop, Android, iOS and the browser, using the MVVM pattern, created with AvaloniaUI's official template (dotnet new avalonia.xplat). XamlPane is unofficial; Avalonia is a registered trademark of AvaloniaUI O&#220;.</Description>
     <Icon>Icon.png</Icon>
     <ProjectType>CSharp</ProjectType>
     <LanguageTag>C#</LanguageTag>
@@ -15,11 +15,10 @@
     <ProjectTypeTag>Desktop</ProjectTypeTag>
     <ProjectTypeTag>Mobile</ProjectTypeTag>
     <ProjectTypeTag>Web</ProjectTypeTag>
-    <!-- Project type filter of the New Project dialog: the framework, and this extension. -->
-    <ProjectTypeTag>Avalonia</ProjectTypeTag>
+    <!-- Project type filter of the New Project dialog. Names and tags don't use the Avalonia trademark (see README). -->
     <ProjectTypeTag>XamlPane</ProjectTypeTag>
     <SortOrder>12</SortOrder>
-    <DefaultName>AvaloniaCrossPlatformApp</DefaultName>
+    <DefaultName>CrossPlatformApp</DefaultName>
     <ProvideDefaultName>true</ProvideDefaultName>
     <CreateNewFolder>true</CreateNewFolder>
     <LocationField>Enabled</LocationField>
