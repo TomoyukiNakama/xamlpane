@@ -94,11 +94,15 @@ tested.**
 
 ## Install
 
-The extensions were removed from the Visual Studio Marketplace when the project was renamed (see
-[Trademarks](#trademarks)); they will be published again as **XamlPane**.
+From the Visual Studio Marketplace:
 
-Until then, download the files from the [latest release](../../releases/latest): for Visual Studio, close it and
-double-click `XamlPane.Vsix.vsix`; for VS Code, run `Extensions: Install from VSIX…` and pick `xamlpane-vscode.vsix`.
+- Visual Studio 2022 / 2026: [XamlPane](https://marketplace.visualstudio.com/items?itemName=tomoyukinakama.xamlpane-vs)
+  (*Extensions > Manage Extensions*, search for "XamlPane")
+- VS Code: [XamlPane](https://marketplace.visualstudio.com/items?itemName=tomoyukinakama.xamlpane)
+  (`ext install tomoyukinakama.xamlpane`)
+
+The same files are attached to each [release](../../releases/latest): for Visual Studio, close it and double-click
+`XamlPane.Vsix.vsix`; for VS Code, run `Extensions: Install from VSIX…` and pick `xamlpane-vscode.vsix`.
 
 Then open an `.axaml` file of a built Avalonia application. In VS Code, run `XamlPane: Show Preview`
 (the application is built automatically the first time).
@@ -148,8 +152,10 @@ published under a name that contained that mark; it was renamed to follow the
 Avalonia® アプリケーション向けの非公式な XAML プレビューアー兼編集支援ツールです。Visual Studio 2022 / 2026 と Visual Studio Code で
 使えます。プレビューは XamlPane 独自のプレビューホストが、アプリ自身が使う Avalonia フレームワークで描画します（TCP は使わず名前付きパイプで通信）。
 
-- **インストール**: 改名に伴い Marketplace からはいったん取り下げています（XamlPane として再公開予定）。それまでは
-  [リリース](../../releases/latest)の `.vsix` ファイルから入れられます。
+- **インストール**: Visual Studio Marketplace から入れられます。Visual Studio 版は
+  [XamlPane](https://marketplace.visualstudio.com/items?itemName=tomoyukinakama.xamlpane-vs)（拡張機能の管理で「XamlPane」を検索）、
+  VS Code 版は [XamlPane](https://marketplace.visualstudio.com/items?itemName=tomoyukinakama.xamlpane)。
+  [リリース](../../releases/latest)の `.vsix` ファイルからも入れられます。
 - **必要なもの**: .NET SDK 8 以降、ビルドできる Avalonia アプリ（Avalonia 12、または .NET / .NET Framework の Avalonia 11。プレビューでの要素の選択は 11.1 以降。Avalonia 12.2 と 11.3 で確認）。
 - **確認している環境**: Windows。言語サーバーと VS Code 拡張は Linux でも確認しています。macOS は未確認です。
 - **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（プレビューのクリックで要素と XAML を選択。ツールバーの Select / Interact で、クリックをアプリに渡すかを切り替え。枠の要素名は長いと省略され、非表示にもできます）、プレビュー上での配置・移動・

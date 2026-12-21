@@ -8,7 +8,7 @@
     <License>LICENSE.md</License>
     <GettingStartedGuide>https://github.com/TomoyukiNakama/xamlpane#install</GettingStartedGuide>
     <Icon>Resources\Icon.png</Icon>
-    <Tags>XAML, axaml, previewer, designer</Tags>
+    <Tags>XAML;axaml;previewer;designer</Tags>
   </Metadata>
   <Installation>
     <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[17.0,19.0)">
