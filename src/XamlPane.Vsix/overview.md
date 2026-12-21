@@ -33,8 +33,8 @@ connected over a named pipe, no TCP), so what you see is what the framework rend
 ## Getting started
 
 1. Install the .NET SDK 8 or later.
-2. Open your Avalonia application, or create one: **File > New > Project**, search for "avalonia" and pick an entry marked
-   *(XamlPane)*: App, MVVM App, or Cross Platform Application (desktop, Android, iOS, browser). They run AvaloniaUI's
+2. Open your Avalonia application, or create one: **File > New > Project**, search for "avalonia" (or choose the project
+   type *Avalonia* or *XamlPane*) and pick an entry marked *(XamlPane)*: App, MVVM App, or Cross Platform Application (desktop, Android, iOS, browser). They run AvaloniaUI's
    official `dotnet new` templates, and ask before installing them. (The official C# templates themselves are hidden in
    Visual Studio since version 12.1.1.)
 3. Build it once.

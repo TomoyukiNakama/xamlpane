@@ -11,6 +11,9 @@
     <PlatformTag>Linux</PlatformTag>
     <PlatformTag>macOS</PlatformTag>
     <ProjectTypeTag>Desktop</ProjectTypeTag>
+    <!-- Project type filter of the New Project dialog: the framework, and this extension. -->
+    <ProjectTypeTag>Avalonia</ProjectTypeTag>
+    <ProjectTypeTag>XamlPane</ProjectTypeTag>
     <SortOrder>10</SortOrder>
     <DefaultName>AvaloniaApp</DefaultName>
     <ProvideDefaultName>true</ProvideDefaultName>

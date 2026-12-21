@@ -15,6 +15,9 @@
     <ProjectTypeTag>Desktop</ProjectTypeTag>
     <ProjectTypeTag>Mobile</ProjectTypeTag>
     <ProjectTypeTag>Web</ProjectTypeTag>
+    <!-- Project type filter of the New Project dialog: the framework, and this extension. -->
+    <ProjectTypeTag>Avalonia</ProjectTypeTag>
+    <ProjectTypeTag>XamlPane</ProjectTypeTag>
     <SortOrder>12</SortOrder>
     <DefaultName>AvaloniaCrossPlatformApp</DefaultName>
     <ProvideDefaultName>true</ProvideDefaultName>
