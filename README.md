@@ -40,7 +40,7 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 - **Quick info and go to definition**, with pictures for Grid cells, Margin/Padding/CornerRadius, path data and images.
 - **Editor commands in Visual Studio**: F12 also goes into types and members without source in the solution
   (the framework, packages: metadata or decompiled source, as in C#), F7 opens the code-behind, Shift+F7 toggles
-  the Design view in the same tab.
+  the Design view in the same tab. Renaming an opening tag renames its closing tag as you type, and the other way round.
 - **Diagnostics** of the XAML itself (XP001…XP020) with quick fixes, and **refactorings**: extract shared properties into a style,
   move a brush or DataTemplate to the resources, remove redundant values across a document.
 - Document outline, breadcrumbs, toolbox, style indicators, colour swatches, colour schemes for XAML.
@@ -159,7 +159,7 @@ Avalonia® アプリケーション向けの非公式な XAML プレビューア
 - **必要なもの**: .NET SDK 8 以降、ビルドできる Avalonia アプリ（Avalonia 12、または .NET / .NET Framework の Avalonia 11。プレビューでの要素の選択は 11.1 以降。Avalonia 12.2 と 11.3 で確認）。
 - **確認している環境**: Windows。言語サーバーと VS Code 拡張は Linux でも確認しています。macOS は未確認です。
 - **主な機能**: ライブプレビュー、プレビューと XAML の相互移動（プレビューのクリックで要素と XAML を選択。ツールバーの Select / Interact で、クリックをアプリに渡すかを切り替え。枠の要素名は長いと省略され、非表示にもできます）、プレビュー上での配置・移動・
-  サイズ変更、補完、定義へ移動（Visual Studio では F12 でフレームワークの型へも移動、F7 でコードビハインド、Shift+F7 で Design 表示の切り替え）、診断とクイックフィックス、リファクタリング、アウトライン、ツールボックス、配色スキーム、
+  サイズ変更、補完、定義へ移動（Visual Studio では F12 でフレームワークの型へも移動、F7 でコードビハインド、Shift+F7 で Design 表示の切り替え、開きタグの名前を変えると閉じタグも変わる）、診断とクイックフィックス、リファクタリング、アウトライン、ツールボックス、配色スキーム、
   スニペット、項目テンプレート。
 - **プロジェクトの作成**: 公式テンプレート（`Avalonia.Templates`）から作成します。
   - **Visual Studio**: 「新しいプロジェクトの作成」で「xamlpane」を検索するか、プロジェクトの種類で *XamlPane* を選び、

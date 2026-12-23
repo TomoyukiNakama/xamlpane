@@ -93,6 +93,7 @@ namespace XamlPane.Language
             var broker = components.GetService<Microsoft.VisualStudio.Language.Intellisense.AsyncCompletion.IAsyncCompletionBroker>();
             XamlDiagnosticsService.Get(view.TextDataModel.DocumentBuffer, language).Attach(view);
             XamlActiveView.Track(view, language);
+            XamlTagRenamer.Attach(view.TextDataModel.DocumentBuffer, components.GetService<Microsoft.VisualStudio.Text.Operations.ITextUndoHistoryRegistry>());
             var filter = new XamlCommandFilter(view, language, broker) { QuickInfo = components.GetService<IAsyncQuickInfoBroker>() };
             view.Properties[typeof(XamlCommandFilter)] = filter;
             var hr = adapter.AddCommandFilter(filter, out var next);

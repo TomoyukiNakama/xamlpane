@@ -151,6 +151,12 @@ namespace XamlPane
         [DefaultValue(true)]
         public bool ShowColorSwatches { get; set; } = true;
 
+        [Category("Editor")]
+        [DisplayName("Rename the matching tag")]
+        [Description("Renaming an element's opening tag renames its closing tag as you type, and the other way round.")]
+        [DefaultValue(true)]
+        public bool RenameMatchingTag { get; set; } = true;
+
         [Category("General")]
         [DisplayName("Minimum log verbosity")]
         [Description("What is written to the \"XamlPane\" output pane. Debug includes the preview host's own output. " +

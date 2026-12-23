@@ -28,6 +28,7 @@ connected over a named pipe, no TCP), so what you see is what the framework rend
 - **Quick info** with pictures (Grid cells, Margin/Padding/CornerRadius, path data, images) and **go to definition**.
 - **Diagnostics** with quick fixes, and **refactorings**: extract shared properties into a style, move a brush or a
   DataTemplate to the resources, remove redundant values across a document.
+- Renaming an opening tag renames its closing tag as you type, and the other way round.
 - Document outline, breadcrumbs, style indicators, colour swatches, XAML colour schemes, snippets and item templates.
 
 ## Getting started
