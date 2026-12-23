@@ -159,7 +159,10 @@ internal sealed class Workspace
             var candidates = RankHosts(xamlProject);
             if (candidates.Count == 0)
             {
-                context.Problem = "No executable project referencing Avalonia was found in the workspace. The previewer needs an Avalonia application (OutputType Exe/WinExe) to host the XAML.";
+                var mobileOnly = AppsWithoutDesktopTarget();
+                context.Problem = mobileOnly.Count > 0
+                    ? HostTargetFramework.NoDesktopTargetMessage(mobileOnly)
+                    : "No executable project referencing Avalonia was found in the workspace. The previewer needs an Avalonia application (OutputType Exe/WinExe) to host the XAML.";
                 return context;
             }
 
@@ -221,6 +224,28 @@ internal sealed class Workspace
         }
     }
 
+    /// <summary>Avalonia apps of the workspace built only for Android, iOS or the browser, as "Name (targets)".</summary>
+    private List<string> AppsWithoutDesktopTarget()
+    {
+        var result = new List<string>();
+        foreach (var file in Projects)
+        {
+            string text;
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+            if (HostTargetFramework.HasDesktopTarget(text) != false || !HostTargetFramework.ReferencesAvalonia(text)) continue;
+            var frameworks = HostTargetFramework.WrittenTargetFrameworks(text);
+            result.Add($"{Path.GetFileNameWithoutExtension(file)} ({string.Join(";", frameworks)})");
+        }
+        return result;
+    }
+
     private static ProjectDescriptor Describe(string file)
     {
         var text = "";
@@ -238,8 +263,9 @@ internal sealed class Workspace
             Name = Path.GetFileNameWithoutExtension(file),
             IsExecutable = executable,
             // Whether it really is an Avalonia app shows when its properties are read; a browser head is not a previewer host.
+            // Only an app that can run here hosts the preview: not one built only for Android, iOS or the browser.
             UsesAvalonia = executable && text.IndexOf("Microsoft.NET.Sdk.WebAssembly", StringComparison.OrdinalIgnoreCase) < 0
-                           && !Regex.IsMatch(text, @"<TargetFramework>[^<]*-(android|ios|browser)", RegexOptions.IgnoreCase),
+                           && HostTargetFramework.HasDesktopTarget(text) != false,
             IsTestProject = text.IndexOf("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase) >= 0,
             ProjectReferences = HostProjectSelector.ReadProjectReferences(file),
         };
@@ -274,16 +300,18 @@ internal sealed class Workspace
         };
     }
 
-    /// <summary>Evaluated properties; a multi-targeted project is evaluated for its first target framework.</summary>
+    /// <summary>
+    /// Evaluated properties; a multi-targeted project is evaluated for its first desktop target framework (one that
+    /// runs here, e.g. net10.0 rather than net10.0-android), or its first one when it has none.
+    /// </summary>
     private static async Task<IReadOnlyDictionary<string, string>> ReadPropertiesAsync(string project, IEnumerable<string> names)
     {
         var all = names.Concat(new[] { "TargetFramework", "TargetFrameworks" }).Distinct().ToList();
         var props = await MsBuildPropertyReader.ReadAsync(project, all, null, CancellationToken.None).ConfigureAwait(false);
         if (props.TryGetValue("TargetPath", out var targetPath) && !string.IsNullOrEmpty(targetPath)) return props;
-        var frameworks = props.TryGetValue("TargetFrameworks", out var f) ? f : "";
-        var first = frameworks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-        if (first == null) return props;
-        return await MsBuildPropertyReader.ReadAsync(project, all, new Dictionary<string, string> { ["TargetFramework"] = first }, CancellationToken.None).ConfigureAwait(false);
+        var picked = HostTargetFramework.Pick(null, props.TryGetValue("TargetFrameworks", out var f) ? f : "");
+        if (picked == null) return props;
+        return await MsBuildPropertyReader.ReadAsync(project, all, new Dictionary<string, string> { ["TargetFramework"] = picked }, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>The language service for the host application's output directory (reloaded when its assemblies change).</summary>

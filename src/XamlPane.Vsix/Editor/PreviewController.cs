@@ -282,8 +282,11 @@ namespace XamlPane.Editor
             _pane.SetProjects(candidates.Select(p => (p.FilePath, p.Name)), runnable?.FilePath);
             if (runnable == null)
             {
-                SetupError("No executable project referencing Avalonia was found in the solution. " +
-                           "The previewer needs an Avalonia application (OutputType Exe/WinExe) to host the XAML.",
+                var mobileOnly = ProjectResolver.GetAppsWithoutDesktopTarget();
+                SetupError(mobileOnly.Count > 0
+                               ? HostTargetFramework.NoDesktopTargetMessage(mobileOnly)
+                               : "No executable project referencing Avalonia was found in the solution. " +
+                                 "The previewer needs an Avalonia application (OutputType Exe/WinExe) to host the XAML.",
                            waitForProjects: true);
                 return;
             }

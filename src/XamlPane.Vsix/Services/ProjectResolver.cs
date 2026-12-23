@@ -81,6 +81,18 @@ namespace XamlPane.Services
             }
         }
 
+        /// <summary>The target frameworks: TargetFrameworks of a multi-targeted project, else TargetFramework.</summary>
+        public IReadOnlyList<string> TargetFrameworkList
+        {
+            get
+            {
+                var all = HostTargetFramework.Split(GetProperty("TargetFrameworks"));
+                if (all.Count > 0) return all;
+                var single = GetProperty("TargetFramework");
+                return string.IsNullOrEmpty(single) ? Array.Empty<string>() : new[] { single! };
+            }
+        }
+
         public bool UsesAvalonia =>
             !string.IsNullOrEmpty(GetProperty("AvaloniaPreviewerNetCoreToolPath"))
             || !string.IsNullOrEmpty(GetProperty("AvaloniaPreviewerNetFullToolPath"));
@@ -160,12 +172,31 @@ namespace XamlPane.Services
             foreach (var project in all)
             {
                 var executable = project.IsExecutable;
+                var usesAvalonia = executable && project.UsesAvalonia;
+                var frameworks = project.TargetFrameworkList;
+                if (frameworks.Count > 0 && !frameworks.Any(HostTargetFramework.IsDesktop))
+                {
+                    usesAvalonia = false; // only for Android, iOS or the browser: can't run here
+                }
+                else if (frameworks.Count > 1 && !usesAvalonia)
+                {
+                    // A multi-targeted project shows the evaluation of its active target framework (or the outer one,
+                    // which has no Avalonia properties: they come with the packages, per target framework). For Android
+                    // that says OutputType Library (the Android SDK turns Exe into Library), so the project file is read
+                    // too. CreateParametersAsync evaluates the desktop target framework.
+                    var text = ReadProjectText(project.FilePath);
+                    executable = executable || HostTargetFramework.DeclaresExecutable(text);
+                    usesAvalonia = executable && (project.UsesAvalonia || HostTargetFramework.ReferencesAvalonia(text)
+                                                  || string.Equals(project.FilePath, xamlProject.FilePath, StringComparison.OrdinalIgnoreCase));
+                }
+                OutputLog.Write(LogVerbosity.Debug, $"Host candidate {project.Name}: OutputType={project.GetProperty("OutputType")}, " +
+                    $"TargetFramework={project.GetProperty("TargetFramework")}, TargetFrameworks={project.GetProperty("TargetFrameworks")}, Avalonia={usesAvalonia}");
                 descriptors[new ProjectDescriptor
                 {
                     FilePath = project.FilePath,
                     Name = project.Name,
                     IsExecutable = executable,
-                    UsesAvalonia = executable && project.UsesAvalonia,
+                    UsesAvalonia = usesAvalonia,
                     IsTestProject = string.Equals(project.GetProperty("IsTestProject"), "true", StringComparison.OrdinalIgnoreCase),
                     ProjectReferences = HostProjectSelector.ReadProjectReferences(project.FilePath),
                 }] = project;
@@ -174,6 +205,39 @@ namespace XamlPane.Services
             return HostProjectSelector.Rank(descriptors.Keys.ToList(), xamlProject.FilePath, GetStartupProject()?.FilePath)
                 .Select(d => descriptors[d])
                 .ToList();
+        }
+
+        /// <summary>
+        /// Avalonia apps of the solution built only for target frameworks that can't run here (Android, iOS, browser),
+        /// as "Name (net10.0-android)"; for the message shown when there is no host. Android reports such an app as a
+        /// library (its SDK turns OutputType Exe into Library), so OutputType isn't looked at.
+        /// </summary>
+        public static IReadOnlyList<string> GetAppsWithoutDesktopTarget()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var result = new List<string>();
+            foreach (var project in GetAllProjects())
+            {
+                var frameworks = project.TargetFrameworkList;
+                if (frameworks.Count == 0 || frameworks.Any(HostTargetFramework.IsDesktop)) continue;
+                if (!project.UsesAvalonia && !ReferencesAvalonia(project.FilePath)) continue;
+                result.Add($"{project.Name} ({string.Join(";", frameworks)})");
+            }
+            return result;
+        }
+
+        private static bool ReferencesAvalonia(string projectFile) => HostTargetFramework.ReferencesAvalonia(ReadProjectText(projectFile));
+
+        private static string ReadProjectText(string projectFile)
+        {
+            try
+            {
+                return File.ReadAllText(projectFile);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return "";
+            }
         }
 
         /// <summary>
@@ -195,21 +259,30 @@ namespace XamlPane.Services
 
             // 1. Fast path: the project system's evaluation of the active configuration.
             var props = RunnableProperties.ToDictionary(n => n, n => runnable.GetProperty(n) ?? "", StringComparer.OrdinalIgnoreCase);
-            var xamlAssembly = ReferenceEquals(runnable, xamlProject) || runnable.FilePath == xamlProject.FilePath
-                ? props["TargetPath"]
-                : xamlProject.GetProperty("TargetPath") ?? "";
+            var sameProject = ReferenceEquals(runnable, xamlProject) || runnable.FilePath == xamlProject.FilePath;
+            var xamlFrameworks = sameProject ? Array.Empty<string>() : xamlProject.TargetFrameworkList;
+            var xamlAssembly = sameProject ? props["TargetPath"] : xamlProject.GetProperty("TargetPath") ?? "";
+            // A multi-targeted project with an Android or iOS target framework active (VS shows the evaluation of the
+            // active one) is evaluated again for its desktop target framework.
+            var activeNotDesktop = !string.IsNullOrEmpty(props["TargetFramework"]) && !HostTargetFramework.IsDesktop(props["TargetFramework"])
+                                   && HostTargetFramework.Split(props["TargetFrameworks"]).Any(HostTargetFramework.IsDesktop);
+            var xamlActive = sameProject ? null : xamlProject.GetProperty("TargetFramework");
+            if (activeNotDesktop && sameProject
+                || !string.IsNullOrEmpty(xamlActive) && !HostTargetFramework.IsDesktop(xamlActive!) && xamlFrameworks.Any(HostTargetFramework.IsDesktop))
+                xamlAssembly = "";
             var configuration = runnable.Configuration;
             var xamlConfiguration = xamlProject.Configuration;
             var solutionDir = GetSolutionDirectory();
 
             // 2. Fallback: "dotnet msbuild -getProperty", e.g. for multi-targeted projects whose outer evaluation has
-            //    no TargetPath. Rider does the same through its MSBuild evaluator.
+            //    no TargetPath, or whose active target framework can't run here. Rider does the same through its
+            //    MSBuild evaluator.
             await TaskScheduler.Default;
-            if (string.IsNullOrEmpty(props["TargetPath"]) || string.IsNullOrEmpty(props["TargetName"]))
+            if (string.IsNullOrEmpty(props["TargetPath"]) || string.IsNullOrEmpty(props["TargetName"]) || activeNotDesktop)
             {
                 var global = new Dictionary<string, string>();
                 if (configuration != null) global["Configuration"] = configuration;
-                var tfm = FirstTargetFramework(props["TargetFramework"], props["TargetFrameworks"]);
+                var tfm = HostTargetFramework.Pick(activeNotDesktop ? null : props["TargetFramework"], props["TargetFrameworks"]);
                 if (tfm != null) global["TargetFramework"] = tfm;
                 OutputLog.Write($"{runnable.Name}: reading properties with dotnet msbuild ({string.Join(", ", global.Select(p => p.Key + "=" + p.Value))})");
                 var evaluated = await MsBuildPropertyReader.ReadAsync(runnable.FilePath, RunnableProperties, global, ct);
@@ -219,7 +292,10 @@ namespace XamlPane.Services
             {
                 var global = new Dictionary<string, string>();
                 if (xamlConfiguration != null) global["Configuration"] = xamlConfiguration;
-                var tfm = FirstTargetFramework(props["TargetFramework"], null);
+                // The host's target framework, unless the XAML's project (a library) doesn't have it.
+                var tfm = xamlFrameworks.Count > 1 && !xamlFrameworks.Contains(props["TargetFramework"], StringComparer.OrdinalIgnoreCase)
+                    ? HostTargetFramework.Pick(null, string.Join(";", xamlFrameworks))
+                    : HostTargetFramework.Pick(props["TargetFramework"], null);
                 if (tfm != null) global["TargetFramework"] = tfm;
                 var evaluated = await MsBuildPropertyReader.ReadAsync(xamlProject.FilePath, new[] { "TargetPath" }, global, ct);
                 xamlAssembly = evaluated.TryGetValue("TargetPath", out var tp) ? tp : "";
@@ -247,13 +323,6 @@ namespace XamlPane.Services
                 XamlAssemblyPath = xamlAssembly,
                 WorkingDirectory = workingDirectory,
             };
-        }
-
-        private static string? FirstTargetFramework(string? targetFramework, string? targetFrameworks)
-        {
-            if (!string.IsNullOrEmpty(targetFramework)) return targetFramework;
-            return (targetFrameworks ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(t => t.Trim()).FirstOrDefault(t => t.Length > 0);
         }
 
         private static VsProject? Create(IVsHierarchy hierarchy)
