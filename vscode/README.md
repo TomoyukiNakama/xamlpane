@@ -9,6 +9,10 @@ behind a language server.
 > An early version (0.x): please report problems on
 > [GitHub](https://github.com/TomoyukiNakama/xamlpane/issues).
 
+![XamlPane's preview and editing features, shown in Visual Studio 2026](https://raw.githubusercontent.com/TomoyukiNakama/xamlpane/main/docs/images/overview.png)
+
+*The screenshot shows the Visual Studio extension, which uses the same engine; in VS Code the preview opens beside the editor.*
+
 ## Getting started
 
 1. Install the .NET SDK 8 or later (`dotnet` on `PATH`).

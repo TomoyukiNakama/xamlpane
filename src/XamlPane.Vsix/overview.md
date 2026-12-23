@@ -8,6 +8,8 @@ connected over a named pipe, no TCP), so what you see is what the framework rend
 > An early version (0.x): please report problems on
 > [GitHub](https://github.com/TomoyukiNakama/xamlpane/issues).
 
+![XamlPane in Visual Studio 2026: toolbox, XAML editor, live preview of a task board app, outline](https://raw.githubusercontent.com/TomoyukiNakama/xamlpane/main/docs/images/overview.png)
+
 ## Features
 
 - **Live preview** next to the XAML, updated as you type. Zoom, theme variant, device form factors with rotation,
@@ -30,6 +32,16 @@ connected over a named pipe, no TCP), so what you see is what the framework rend
   DataTemplate to the resources, remove redundant values across a document.
 - Renaming an opening tag renames its closing tag as you type, and the other way round.
 - Document outline, breadcrumbs, style indicators, colour swatches, XAML colour schemes, snippets and item templates.
+
+## Screenshots
+
+![Completion for properties and events](https://raw.githubusercontent.com/TomoyukiNakama/xamlpane/main/docs/images/completion.png)
+
+![Quick info showing the Grid cell of an element](https://raw.githubusercontent.com/TomoyukiNakama/xamlpane/main/docs/images/quick-info-grid.png)
+
+![XAML error: the preview keeps the last good result and links to the line](https://raw.githubusercontent.com/TomoyukiNakama/xamlpane/main/docs/images/xaml-error.png)
+
+![Dark theme variant at a phone size](https://raw.githubusercontent.com/TomoyukiNakama/xamlpane/main/docs/images/dark-phone.png)
 
 ## Getting started
 
