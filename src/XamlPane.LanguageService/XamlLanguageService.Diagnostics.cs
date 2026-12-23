@@ -287,7 +287,7 @@ namespace XamlPane.LanguageService
                 if (property == null)
                 {
                     // A method (command binding) is fine; an unread base type can't be judged.
-                    if (type.Methods.Any(m => m.Name == segment) || !IsFullyKnown(type)) return;
+                    if (_metadata.FindMethod(type, segment) != null || !IsFullyKnown(type)) return;
                     var diagnostic = Report(result, attribute.ValueStart + segmentStart, segment.Length, DiagnosticSeverity.Warning, UnknownBindingMember,
                         $"'{type.Name}' has no property '{segment}' (x:DataType is {type.FullName}).");
                     foreach (var candidate in Closest(segment, _metadata.GetProperties(type).Where(p => !p.IsStatic).Select(p => p.Name)))

@@ -253,6 +253,12 @@ public class LanguageServiceTests
 
         var person = Definition(Head + "  <TextBlock Text=\"{Binding Person.Na|me}\"/>\n</UserControl>");
         Assert.Equal((DefinitionKind.Member, "SampleApp.ViewModels.PersonViewModel", "Name"), (person.Kind, person.TypeName, person.MemberName));
+        // A command bound straight to a method of the data context (#10).
+        var method = Definition(Head + "  <Button Command=\"{Binding AddPer|son}\"/>\n</UserControl>");
+        Assert.Equal((DefinitionKind.Member, "SampleApp.ViewModels.MainViewModel", "AddPerson"), (method.Kind, method.TypeName, method.MemberName));
+        var methodInfo = Info(Head + "  <Button Command=\"{Binding AddPer|son}\"/>\n</UserControl>");
+        Assert.Equal("void MainViewModel.AddPerson()", methodInfo.Signature);
+        Assert.Equal("M:SampleApp.ViewModels.MainViewModel.AddPerson", methodInfo.DocumentationId);
         var handler = Definition(Head + "  <Button Click=\"OkButton_Cl|ick\"/>\n</UserControl>");
         Assert.Equal((DefinitionKind.Member, "SampleApp.Views.DemoView", "OkButton_Click"), (handler.Kind, handler.TypeName, handler.MemberName));
         var type = Definition(Head + "  <vm:MainVi|ewModel/>\n</UserControl>");
@@ -268,6 +274,9 @@ public class LanguageServiceTests
         Assert.NotNull(location);
         Assert.EndsWith("MainViewModel.cs", location!.FilePath);
         Assert.Equal(8, location.Line);
+        var methodLocation = SourceLocator.Find(new[] { root }, method.TypeName!, method.MemberName);
+        Assert.EndsWith("MainViewModel.cs", methodLocation!.FilePath);
+        Assert.Equal(23, methodLocation.Line);
         var handlerLocation = SourceLocator.Find(new[] { root }, handler.TypeName!, handler.MemberName);
         Assert.EndsWith("DemoView.axaml.cs", handlerLocation!.FilePath);
         Assert.Equal(10, handlerLocation.Line);

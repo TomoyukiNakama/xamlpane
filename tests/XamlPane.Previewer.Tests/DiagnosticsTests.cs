@@ -134,6 +134,9 @@ public class DiagnosticsTests
         d = Single("  <TextBlock Text=\"{Binding Path=Titel, Mode=OneWay}\" />\n", out text);
         Assert.Equal("Titel", Squiggle(text, d));
 
+        // A command bound straight to a method of the data context.
+        Assert.Empty(Service.GetDiagnostics(Head + "  <Button Command=\"{Binding AddPerson}\" />\n" + Tail));
+
         // Other sources and the data template's own type.
         Assert.Empty(Service.GetDiagnostics(Head +
             "  <TextBlock x:Name=\"A\" Text=\"{Binding Whatever, ElementName=B}\" />\n" +

@@ -18,4 +18,7 @@ public class MainViewModel
     public bool IsBusy { get; set; }
     public PersonViewModel Person { get; } = new();
     public ObservableCollection<PersonViewModel> People { get; } = new() { new PersonViewModel(), new PersonViewModel { Name = "Grace", Age = 45 } };
+
+    /// <summary>Adds a person; bound as a command (Command="{Binding AddPerson}").</summary>
+    public void AddPerson() => People.Add(new PersonViewModel { Name = "New" });
 }

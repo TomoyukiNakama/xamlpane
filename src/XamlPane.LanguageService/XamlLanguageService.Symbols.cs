@@ -15,7 +15,8 @@ namespace XamlPane.LanguageService
             public XamlType? Type;
             public XamlProperty? Property;
             public XamlEvent? Event;
-            public string? MethodName;      // with Type = the code-behind class
+            public string? MethodName;      // with Type = the code-behind class, or the declaring type of Method
+            public XamlMethod? Method;      // a method a binding path names (Command="{Binding Save}")
             public string? EnumValue;       // with Type = the enum
             public XamlAttribute? InDocument; // x:Name / x:Key declaration
             public string? ResourceKey;
@@ -70,7 +71,16 @@ namespace XamlPane.LanguageService
                 case SiteKind.BindingPath:
                 case SiteKind.DesignProperty:
                     symbol.Property = FindMember(site.Owner, site.Token);
-                    if (site.Kind == SiteKind.BindingPath) symbol.DataType = site.Owner;
+                    if (site.Kind == SiteKind.BindingPath)
+                    {
+                        symbol.DataType = site.Owner;
+                        // A command bound straight to a method of the data context (Avalonia's method binding).
+                        if (symbol.Property == null && (symbol.Method = _metadata.FindMethod(site.Owner, site.Token)) != null)
+                        {
+                            symbol.Type = _metadata.FindType(symbol.Method.DeclaringType);
+                            symbol.MethodName = symbol.Method.Name;
+                        }
+                    }
                     break;
                 case SiteKind.AttributeProperty:
                     symbol.Property = _metadata.FindProperty(site.Owner, site.Token);
@@ -156,7 +166,13 @@ namespace XamlPane.LanguageService
         {
             var info = new QuickInfo { Start = symbol.Start, Length = symbol.Length };
 
-            if (symbol.MethodName != null)
+            if (symbol.Method != null)
+            {
+                var m = symbol.Method;
+                info.Signature = (m.ReturnType == "System.Void" ? "void" : ShortTypeName(m.ReturnType)) + " " + ShortTypeName(m.DeclaringType) + "." + m.Name + "(" + string.Join(", ", m.ParameterTypes.Select(ShortTypeName)) + ")";
+                info.DocumentationId = "M:" + m.DeclaringType + "." + m.Name + (m.ParameterTypes.Count == 0 ? "" : "(" + string.Join(",", m.ParameterTypes) + ")");
+            }
+            else if (symbol.MethodName != null)
             {
                 info.Signature = "void " + (symbol.Type?.Name ?? "?") + "." + symbol.MethodName + "(object? sender, " + ShortTypeName(symbol.Event?.ArgsTypeName ?? "System.EventArgs") + " e)";
             }

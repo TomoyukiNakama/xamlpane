@@ -34,7 +34,9 @@ namespace XamlPane.LanguageService.Metadata
     public sealed class XamlMethod
     {
         public string Name { get; set; } = "";
+        public string ReturnType { get; set; } = "System.Void";
         public IReadOnlyList<string> ParameterTypes { get; set; } = Array.Empty<string>();
+        public string DeclaringType { get; set; } = "";
     }
 
     public sealed class XamlType
@@ -199,6 +201,10 @@ namespace XamlPane.LanguageService.Metadata
 
         public XamlProperty? FindProperty(XamlType? type, string name) =>
             GetProperties(type).FirstOrDefault(p => p.Name == name);
+
+        /// <summary>A method of the type or a base type (only read for the application's own assemblies), the most derived first.</summary>
+        public XamlMethod? FindMethod(XamlType? type, string name) =>
+            GetHierarchy(type).SelectMany(t => t.Methods).FirstOrDefault(m => m.Name == name);
 
         public IEnumerable<XamlEvent> GetEvents(XamlType? type)
         {

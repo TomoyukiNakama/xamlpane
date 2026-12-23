@@ -235,7 +235,9 @@ namespace XamlPane.LanguageService.Metadata
                     type.Methods.Add(new XamlMethod
                     {
                         Name = method.Name,
+                        ReturnType = FormatType(method.ReturnType),
                         ParameterTypes = method.Parameters.Select(p => FormatType(p.ParameterType)).ToList(),
+                        DeclaringType = type.FullName,
                     });
                 }
             }
