@@ -149,6 +149,12 @@ namespace XamlPane.Language
         public ITrackingSpan? Span;
         public DateTime DismissedUtc;
         public bool Committed;
+
+        /// <summary>
+        /// The token of a list that closed because nothing matched what was typed (see
+        /// <see cref="XamlCompletionItemManager"/>): deleting characters inside it opens the list again (#9).
+        /// </summary>
+        public ITrackingSpan? NoMatchSpan;
         private IAsyncCompletionSession? _tracked;
 
         public static XamlCompletionState Get(ITextView view) =>
@@ -158,6 +164,7 @@ namespace XamlPane.Language
         {
             if (ReferenceEquals(_tracked, session)) return;
             _tracked = session;
+            NoMatchSpan = null;
             Selected = null;
             Committed = false;
             Span = session.ApplicableToSpan;

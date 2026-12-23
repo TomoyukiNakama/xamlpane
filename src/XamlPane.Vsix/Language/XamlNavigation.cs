@@ -240,6 +240,7 @@ namespace XamlPane.Language
             // Everything of ours runs in separate methods inside try/catch: an exception escaping from here (even one
             // thrown while JIT-compiling a helper) would make the editor drop the keystroke.
             var typed = (char)0;
+            var deleted = false;
             try
             {
                 if (TraceCommands) TraceCommand(pguidCmdGroup, nCmdID);
@@ -273,6 +274,8 @@ namespace XamlPane.Language
                     typed = ReadTypedChar(pvaIn);
                     if ((typed == '"' || typed == '\'') && TryTypeOverQuote(typed)) return VSConstants.S_OK;
                 }
+                deleted = pguidCmdGroup == VSConstants.VSStd2K
+                          && (nCmdID == (uint)VSConstants.VSStd2KCmdID.BACKSPACE || nCmdID == (uint)VSConstants.VSStd2KCmdID.DELETE);
             }
             catch (Exception ex)
             {
@@ -294,7 +297,39 @@ namespace XamlPane.Language
                     OutputLog.Write("XAML completion trigger failed: " + ex);
                 }
             }
+            if (deleted && hr == VSConstants.S_OK)
+            {
+                try
+                {
+                    AfterDeletion();
+                }
+                catch (Exception ex)
+                {
+                    OutputLog.Write("XAML completion after a deletion failed: " + ex);
+                }
+            }
             return hr;
+        }
+
+        /// <summary>
+        /// A list that closed because nothing matched the typed text opens again while the typo is being deleted, as
+        /// long as the caret stays in that token (#9). Deleting further, out of the token, leaves it closed.
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void AfterDeletion()
+        {
+            var state = XamlCompletionState.Get(_view);
+            var span = state.NoMatchSpan;
+            if (span == null || _completion.IsCompletionActive(_view)) return;
+            var caret = _view.Caret.Position.BufferPosition;
+            var current = span.GetSpan(caret.Snapshot);
+            Trace($"deleted: caret={caret.Position} no-match token={current}");
+            if (caret.Position < current.Start.Position || caret.Position > current.End.Position)
+            {
+                state.NoMatchSpan = null;
+                return;
+            }
+            TriggerCompletion((char)0);
         }
 
         /// <summary>Diagnostics: set XAMLPANE_TRACE_COMMANDS=1 to log every editor command and the completion state.</summary>

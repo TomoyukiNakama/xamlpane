@@ -60,11 +60,14 @@ namespace XamlPane.Language
             if (result.Count == 0)
             {
                 // Nothing matches what was typed. An empty model alone leaves the session (and its last selection)
-                // alive, so Tab would still insert an item the user can't even see: close it.
+                // alive, so Tab would still insert an item the user can't even see: close it. Deleting the typo
+                // opens it again (XamlCommandFilter.AfterDeletion).
                 Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
                 {
                     await Microsoft.VisualStudio.Shell.ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                    if (!session.IsDismissed) session.Dismiss();
+                    if (session.IsDismissed) return;
+                    session.Dismiss();
+                    XamlCompletionState.Get(session.TextView).NoMatchSpan = session.ApplicableToSpan;
                 }).FileAndForget("xamlpane/language/dismiss");
                 return Task.FromResult(new FilteredCompletionModel(ImmutableArray<CompletionItemWithHighlight>.Empty, 0));
             }
