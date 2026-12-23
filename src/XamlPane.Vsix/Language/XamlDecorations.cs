@@ -141,17 +141,17 @@ namespace XamlPane.Language
             };
             XamlColorSchemeHost.Subscribe(_schemeChanged);
             // Visual Studio's own XAML colours when the XAML tooling is installed (they follow the theme and the
-            // user's Fonts and Colors settings); otherwise ours, which are defined below.
-            void Map(XamlTokenKind kind, string preferred, string fallback)
+            // user's Fonts and Colors settings); otherwise the scheme's, which always have colours (the "Classic" ones).
+            void Map(XamlTokenKind kind, string preferred)
             {
-                var type = registry.GetClassificationType(preferred) ?? registry.GetClassificationType(fallback);
-                if (type != null) _tags[kind] = new ClassificationTag(type);
+                if (registry.GetClassificationType(preferred) is IClassificationType type) _tags[kind] = new ClassificationTag(type);
+                else if (_schemeTags.TryGetValue(kind, out var scheme)) _tags[kind] = scheme;
             }
-            Map(XamlTokenKind.ExtensionName, "XAML Markup Extension Class", XamlClassifications.ExtensionName);
-            Map(XamlTokenKind.ParameterName, "XAML Markup Extension Parameter Name", XamlClassifications.ParameterName);
-            Map(XamlTokenKind.ParameterValue, "XAML Markup Extension Parameter Value", XamlClassifications.ParameterValue);
-            Map(XamlTokenKind.Brace, "XAML Delimiter", XamlClassifications.Delimiter);
-            Map(XamlTokenKind.Operator, "XAML Delimiter", XamlClassifications.Delimiter);
+            Map(XamlTokenKind.ExtensionName, "XAML Markup Extension Class");
+            Map(XamlTokenKind.ParameterName, "XAML Markup Extension Parameter Name");
+            Map(XamlTokenKind.ParameterValue, "XAML Markup Extension Parameter Value");
+            Map(XamlTokenKind.Brace, "XAML Delimiter");
+            Map(XamlTokenKind.Operator, "XAML Delimiter");
 
             // The rest of the document in the WPF XAML editor's colours (the XML editor's colours are not shown for
             // .axaml in every Visual Studio version, e.g. 2026). Without the XAML tooling the "Classic" scheme stands in,
@@ -378,29 +378,6 @@ namespace XamlPane.Language
                 }
             }
         }
-    }
-
-    /// <summary>Classification types used when Visual Studio's XAML ones aren't available.</summary>
-    internal static class XamlClassifications
-    {
-        public const string ExtensionName = "xamlpane.xaml.extension";
-        public const string ParameterName = "xamlpane.xaml.parameter";
-        public const string ParameterValue = "xamlpane.xaml.value";
-        public const string Delimiter = "xamlpane.xaml.delimiter";
-
-#pragma warning disable CS0649, CS0169 // MEF reads these through reflection
-        [Export(typeof(ClassificationTypeDefinition))] [Name(ExtensionName)] [BaseDefinition("class name")]
-        internal static ClassificationTypeDefinition? ExtensionNameType;
-
-        [Export(typeof(ClassificationTypeDefinition))] [Name(ParameterName)] [BaseDefinition("xml attribute")]
-        internal static ClassificationTypeDefinition? ParameterNameType;
-
-        [Export(typeof(ClassificationTypeDefinition))] [Name(ParameterValue)] [BaseDefinition("xml attribute value")]
-        internal static ClassificationTypeDefinition? ParameterValueType;
-
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Delimiter)] [BaseDefinition("xml delimiter")]
-        internal static ClassificationTypeDefinition? DelimiterType;
-#pragma warning restore CS0649, CS0169
     }
 
     // ---------------------------------------------------------------------- inline colour swatches

@@ -13,6 +13,8 @@ namespace XamlPane.Language
     /// Classification types of the colour schemes (option "XAML colour scheme"): one per kind of token. Their colours
     /// are not defined here but set from <see cref="XamlColorSchemes"/> (shared with the VS Code extension) by
     /// <see cref="XamlColorSchemeHost"/>, for a dark or a light editor background.
+    /// They must not have a BaseDefinition on the XML editor's types ("xml name", "xml attribute", ...): that made
+    /// the XML editor lose its colours and IntelliSense in every other XML file, e.g. .csproj (issue #11).
     /// </summary>
     internal static class XamlSchemeClassifications
     {
@@ -37,40 +39,40 @@ namespace XamlPane.Language
         };
 
 #pragma warning disable CS0649, CS0169 // MEF reads these through reflection
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "delimiter")] [BaseDefinition("xml delimiter")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "delimiter")]
         internal static ClassificationTypeDefinition? DelimiterType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "element")] [BaseDefinition("xml name")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "element")]
         internal static ClassificationTypeDefinition? ElementType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "prefix")] [BaseDefinition("xml name")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "prefix")]
         internal static ClassificationTypeDefinition? PrefixType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "property")] [BaseDefinition("xml attribute")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "property")]
         internal static ClassificationTypeDefinition? PropertyType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "attached")] [BaseDefinition("xml attribute")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "attached")]
         internal static ClassificationTypeDefinition? AttachedType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "event")] [BaseDefinition("xml attribute")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "event")]
         internal static ClassificationTypeDefinition? EventType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "directive")] [BaseDefinition("xml attribute")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "directive")]
         internal static ClassificationTypeDefinition? DirectiveType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "value")] [BaseDefinition("xml attribute value")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "value")]
         internal static ClassificationTypeDefinition? ValueType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "comment")] [BaseDefinition("xml comment")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "comment")]
         internal static ClassificationTypeDefinition? CommentType;
 
         [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "extension")] [BaseDefinition("class name")]
         internal static ClassificationTypeDefinition? ExtensionType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "parameter")] [BaseDefinition("xml attribute")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "parameter")]
         internal static ClassificationTypeDefinition? ParameterType;
 
-        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "parametervalue")] [BaseDefinition("xml attribute value")]
+        [Export(typeof(ClassificationTypeDefinition))] [Name(Prefix + "parametervalue")]
         internal static ClassificationTypeDefinition? ParameterValueType;
 #pragma warning restore CS0649, CS0169
     }
