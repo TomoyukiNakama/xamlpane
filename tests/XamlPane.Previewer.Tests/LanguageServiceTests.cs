@@ -98,7 +98,7 @@ public class LanguageServiceTests
     public void Elements_PrefixesPropertyElementsAndClosingTags()
     {
         if (!Available) return;
-        Assert.Equal(new[] { "MainViewModel", "PersonViewModel" }, Names(Head + "  <vm:|\n</UserControl>").OrderBy(n => n));
+        Assert.Equal(new[] { "MainViewModel", "MemberViewModel", "NavItemViewModel", "PersonViewModel", "TaskItemViewModel", "TasksViewModel" }, Names(Head + "  <vm:|\n</UserControl>").OrderBy(n => n));
         Assert.Contains("RowDefinitions", Names(Head + "  <Grid>\n    <Grid.|\n  </Grid>\n</UserControl>"));
         Assert.Equal(new[] { "Grid" }, Names(Head + "  <Grid>\n  </|\n</UserControl>"));
     }

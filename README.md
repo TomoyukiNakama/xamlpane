@@ -15,7 +15,7 @@ live in editor-independent libraries; Visual Studio uses them directly and VS Co
 
 [日本語の説明](#日本語)
 
-![XamlPane in Visual Studio 2026: toolbox, XAML editor, live preview with the OK button selected, outline](docs/images/overview.png)
+![XamlPane in Visual Studio 2026: toolbox, XAML editor, live preview of a task board app with the New task button selected, outline](docs/images/overview.png)
 
 ## Features
 
@@ -78,9 +78,9 @@ preview uses the desktop application of a cross-platform solution.
 | ![Completion for properties and events](docs/images/completion.png) | ![Quick info showing the Grid cell of an element](docs/images/quick-info-grid.png) |
 | Completion: properties, attached properties and events with their types | Quick info: the Grid cell an element is placed in |
 | ![XAML error: the preview keeps the last good result and links to the line](docs/images/xaml-error.png) | ![Dark theme variant at a small phone size](docs/images/dark-phone.png) |
-| XAML errors: squiggles, and the preview keeps the last good result with a link to the line | Theme variant and device form factor (Dark, small phone); the dashed outline is the element at the caret |
+| XAML errors: squiggles, and the preview keeps the last good result with a link to the line | Theme variant and device form factor (Dark, phone): the page's container query switches to its narrow layout; the dashed outline is the element at the caret |
 
-Screenshots: XamlPane 0.3.2 in Visual Studio 2026 with `samples/SampleApp`. In the first one the OK button was clicked in the preview (*Select*): its XAML is selected and it has the frame with handles.
+Screenshots: XamlPane 0.4.4 in Visual Studio 2026 with the task board page of `samples/SampleApp` (`Views/TasksView.axaml`). In the first one the *New task* button was clicked in the preview (*Select*): its XAML is selected and it has the frame with handles.
 
 ## Requirements
 

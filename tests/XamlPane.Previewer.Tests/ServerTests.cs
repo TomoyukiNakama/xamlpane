@@ -728,12 +728,12 @@ public class ServerTests
             // Redundant default values: a style in another file of the project that sets the property keeps the
             // attribute (it may be there to win over that style).
             var text = File.ReadAllText(file).Replace("\r\n", "\n");
-            var edited = text.Replace("<TextBlock Classes=\"title\"", "<TextBlock Classes=\"title\" Grid.Row=\"0\" IsVisible=\"True\"");
+            var edited = text.Replace("<TextBlock Classes=\"title\"", "<TextBlock Classes=\"title\" Grid.Row=\"0\" TextWrapping=\"NoWrap\"");
             client.Change(uri, edited, 2);
             var both = client.WaitFor("textDocument/publishDiagnostics", p => p["diagnostics"]!.AsArray().Count == 2, 30);
             Assert.All(both["diagnostics"]!.AsArray(), d => Assert.Equal("XP020", d!["code"]!.GetValue<string>()));
             File.WriteAllText(Path.Combine(dir, "Extra.axaml"),
-                "<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"TextBlock\"><Setter Property=\"IsVisible\" Value=\"False\" /></Style></Styles>");
+                "<Styles xmlns=\"https://github.com/avaloniaui\"><Style Selector=\"TextBlock\"><Setter Property=\"TextWrapping\" Value=\"Wrap\" /></Style></Styles>");
             await Task.Delay(3500); // the project's files are looked at every few seconds
             client.Change(uri, edited + "\n", 3);
             var one = client.WaitFor("textDocument/publishDiagnostics", p => p["diagnostics"]!.AsArray().Count == 1, 30);

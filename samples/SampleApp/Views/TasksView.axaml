@@ -1,0 +1,159 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:SampleApp.ViewModels"
+             xmlns:controls="using:SampleApp.Controls"
+             mc:Ignorable="d" d:DesignWidth="960" d:DesignHeight="600"
+             x:Class="SampleApp.Views.TasksView"
+             x:DataType="vm:TasksViewModel">
+  <Design.DataContext>
+    <vm:TasksViewModel />
+  </Design.DataContext>
+
+  <UserControl.Styles>
+    <StyleInclude Source="/Styles/Taskboard.axaml" />
+
+    <!-- Narrow screens (phones): no sidebar, search or extra columns. -->
+    <ContainerQuery Name="page" Query="max-width:640">
+      <Style Selector="Border#Sidebar">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="TextBox#Search, StackPanel.assignee, TextBlock.due, ProgressBar.sprint">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="Grid#MainArea">
+        <Setter Property="Margin" Value="14" />
+      </Style>
+      <Style Selector="TextBlock.stat">
+        <Setter Property="FontSize" Value="22" />
+      </Style>
+    </ContainerQuery>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="Auto,*" Background="{DynamicResource PageBrush}"
+        Container.Name="page" Container.Sizing="Width">
+
+    <!-- Sidebar -->
+    <Border x:Name="Sidebar" Width="210" Background="{StaticResource SidebarBrush}" Padding="14,18">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="6,0,0,22">
+          <Border Width="30" Height="30" CornerRadius="8" Background="{StaticResource BrandBrush}">
+            <TextBlock Classes="icon" Text="&#xE73A;" Foreground="White" HorizontalAlignment="Center" />
+          </Border>
+          <TextBlock Text="Taskboard" FontSize="18" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="10" Margin="6,12,0,0">
+          <Border Width="32" Height="32" CornerRadius="16" Background="{Binding CurrentUser.AvatarBrush}">
+            <TextBlock Text="{Binding CurrentUser.Initials}" Foreground="White" FontSize="12" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="{Binding CurrentUser.Name}" Foreground="White" FontSize="13" />
+            <TextBlock Text="Product team" Foreground="#8C93A6" FontSize="11" />
+          </StackPanel>
+        </StackPanel>
+
+        <ListBox Classes="nav" ItemsSource="{Binding Navigation}" SelectedIndex="1" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:NavItemViewModel">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Classes="icon" Text="{Binding Icon}" Margin="0,0,12,0" />
+                <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" />
+                <controls:Badge Grid.Column="2" Text="{Binding Count}" IsVisible="{Binding HasCount}"
+                                Background="{StaticResource BrandBrush}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- Content -->
+    <Grid x:Name="MainArea" Grid.Column="1" Margin="28,24" RowDefinitions="Auto,Auto,*" RowSpacing="20">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <StackPanel>
+          <TextBlock Text="{Binding Title}" FontSize="26" FontWeight="SemiBold" />
+          <TextBlock Classes="muted" Text="{Binding Subtitle}" FontSize="13" TextWrapping="Wrap" />
+        </StackPanel>
+        <TextBox x:Name="Search" Grid.Column="1" Width="220" PlaceholderText="Search tasks" VerticalAlignment="Center">
+          <TextBox.InnerLeftContent>
+            <TextBlock Classes="icon" Text="&#xE721;" FontSize="13" Margin="10,0,0,0" Opacity="0.6" />
+          </TextBox.InnerLeftContent>
+        </TextBox>
+        <Button x:Name="NewTaskButton" Grid.Column="2" Classes="accent" Command="{Binding AddTask}" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Classes="icon" Text="&#xE710;" FontSize="12" />
+            <TextBlock Text="New task" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="14">
+        <Border Classes="card">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="muted" Text="Open" TextWrapping="Wrap" />
+            <TextBlock Classes="stat" Text="{Binding OpenCount}" />
+            <TextBlock Classes="muted" Text="3 due this week" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Classes="card">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="muted" Text="In progress" TextWrapping="Wrap" />
+            <TextBlock Classes="stat" Text="{Binding InProgressCount}" Foreground="{DynamicResource InfoBrush}" />
+            <TextBlock Classes="muted" Text="2 waiting for review" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="2" Classes="card">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="muted" Text="Completed" TextWrapping="Wrap" />
+            <TextBlock Classes="stat" Text="{Binding CompletedCount}" Foreground="{DynamicResource SuccessBrush}" />
+            <ProgressBar Classes="sprint" Value="{Binding SprintProgress}" Foreground="{DynamicResource SuccessBrush}" />
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <Border Grid.Row="2" Classes="card" Padding="8">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="12,6,12,8">
+            <TextBlock Text="This sprint" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="1" Classes="muted" Text="Sorted by due date" />
+          </Grid>
+          <ListBox Classes="tasks" ItemsSource="{Binding Tasks}" Background="Transparent" Grid.IsSharedSizeScope="True">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:TaskItemViewModel">
+                <Grid ColumnSpacing="14">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="Assignee" />
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="Due" />
+                    <ColumnDefinition Width="Auto" SharedSizeGroup="Status" />
+                  </Grid.ColumnDefinitions>
+                  <CheckBox IsChecked="{Binding IsDone}" MinWidth="0" Padding="0" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="muted" Text="{Binding Project}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Classes="assignee" Orientation="Horizontal" Spacing="8">
+                    <Border Width="24" Height="24" CornerRadius="12" Background="{Binding Assignee.AvatarBrush}">
+                      <TextBlock Text="{Binding Assignee.Initials}" Foreground="White" FontSize="10"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="{Binding Assignee.Name}" FontSize="13" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="3" Classes="due" Text="{Binding Due}" MinWidth="48" FontSize="13" VerticalAlignment="Center" />
+                  <Border Grid.Column="4" Background="{Binding StatusBrush}" CornerRadius="10" Padding="10,3" MinWidth="92"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Status}" Foreground="White" FontSize="12" HorizontalAlignment="Center" />
+                  </Border>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>
