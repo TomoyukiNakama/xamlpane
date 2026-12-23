@@ -626,7 +626,7 @@ function html(webview: vscode.Webview, theme: string, defaultZoom: string, click
     // place so far (the design is centered as long as there is nothing to scroll).
     if (!at || !anchor || Math.hypot(anchor.x - x, anchor.y - y) >= 3) {
       const r = canvas.getBoundingClientRect();
-      // Content units, not a fraction: the host cuts very large frames off, which changes the size of the canvas.
+      // Content units, not a fraction: the host renders very large frames at a lower scaling, which changes the size of the canvas.
       anchor = logical && r.width && r.height ? { x, y, cx: (x - r.left) * logical.width / r.width, cy: (y - r.top) * logical.height / r.height } : null;
     }
     // A zoom level that is not in the list (Ctrl+Wheel) gets its own, temporary entry.

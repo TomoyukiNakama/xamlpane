@@ -909,10 +909,16 @@ namespace XamlPane.Editor
             // The host renders at (monitor DPI × zoom); showing the bitmap at the monitor DPI maps one frame pixel to
             // one device pixel, i.e. the content appears at "zoom" logical size and stays crisp.
             var dpi = MonitorDpi;
-            if (_bitmap == null || _bitmap.PixelWidth != frame.Width || _bitmap.PixelHeight != frame.Height || Math.Abs(_bitmap.DpiX - dpi) > 0.01)
+            // Newer hosts report the scaling they rendered with; otherwise assume the one we requested.
+            var renderDpi = frame.DpiX > 0 ? frame.DpiX : dpi * Zoom;
+            // A large window may come at a lower scaling than requested (#8): stretch it to the requested size.
+            var requestedDpi = frame.RequestedDpi > renderDpi ? frame.RequestedDpi : renderDpi;
+            var bitmapDpi = dpi * renderDpi / requestedDpi;
+            if (_bitmap == null || _bitmap.PixelWidth != frame.Width || _bitmap.PixelHeight != frame.Height || Math.Abs(_bitmap.DpiX - bitmapDpi) > 0.01)
             {
-                _bitmap = new WriteableBitmap(frame.Width, frame.Height, dpi, dpi, PixelFormats.Pbgra32, null);
+                _bitmap = new WriteableBitmap(frame.Width, frame.Height, bitmapDpi, bitmapDpi, PixelFormats.Pbgra32, null);
                 _image.Source = _bitmap;
+                RenderOptions.SetBitmapScalingMode(_image, requestedDpi > renderDpi ? BitmapScalingMode.HighQuality : BitmapScalingMode.NearestNeighbor);
             }
 
             var data = frame.Data;
@@ -928,13 +934,11 @@ namespace XamlPane.Editor
             }
             _bitmap.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), data, frame.Stride, 0);
 
-            // Newer hosts report the scaling they rendered with; otherwise assume the one we requested.
-            var renderDpi = frame.DpiX > 0 ? frame.DpiX : dpi * Zoom;
             _logicalSize = new Size(frame.Width * 96.0 / renderDpi, frame.Height * 96.0 / renderDpi);
             UpdateFitZoom();
             _placeholder.Visibility = Visibility.Collapsed;
             _image.Visibility = Visibility.Visible;
-            _shownZoom = renderDpi / dpi;
+            _shownZoom = requestedDpi / dpi;
             ScrollToZoomAnchor();
         }
 

@@ -214,6 +214,7 @@ namespace XamlPane.Previewer
                         frame.Format = m.Byte() == 1 ? PixelFormat.Rgba8888 : PixelFormat.Bgra8888;
                         frame.DpiX = frame.DpiY = 96 * scaling;
                         frame.Data = m.Bytes();
+                        if (m.HasMore) frame.RequestedDpi = 96 * m.Double();
                         FrameReceived?.Invoke(frame);
                         break;
                     }

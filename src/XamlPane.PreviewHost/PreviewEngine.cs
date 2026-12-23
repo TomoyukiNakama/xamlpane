@@ -23,7 +23,9 @@ namespace XamlPane.PreviewHost
         public int Width;
         public int Height;
         public int Stride;
+        /// <summary>The scaling the frame was rendered at: <see cref="RequestedScaling"/>, or less when that would exceed <see cref="PreviewEngine.MaxPixels"/>.</summary>
         public double Scaling;
+        public double RequestedScaling;
         /// <summary>0 = BGRA8888, 1 = RGBA8888 (same numbering as the designer protocol).</summary>
         public byte Format;
         public byte[] Pixels = Array.Empty<byte>();
@@ -253,6 +255,11 @@ namespace XamlPane.PreviewHost
         {
             window.UpdateLayout();
             var size = window.ClientSize;
+            // A window too large for a frame at this scaling (1280 wide at 400 %, #8) is rendered at a lower one, whole,
+            // instead of cut off at the right and bottom; the client shows it at the requested size.
+            var requested = scaling;
+            var largest = Math.Max(size.Width, size.Height);
+            if (largest * scaling > MaxPixels) scaling = (MaxPixels - 0.5) / largest;
             var width = Math.Max(1, Math.Min(MaxPixels, (int)Math.Ceiling(size.Width * scaling)));
             var height = Math.Max(1, Math.Min(MaxPixels, (int)Math.Ceiling(size.Height * scaling)));
             using var bitmap = RenderScaled(window, new PixelSize(width, height), scaling);
@@ -273,6 +280,7 @@ namespace XamlPane.PreviewHost
                 Height = height,
                 Stride = stride,
                 Scaling = scaling,
+                RequestedScaling = requested,
                 Format = bitmap.Format == PixelFormat.Rgba8888 ? (byte)1 : (byte)0,
                 Pixels = pixels,
             };

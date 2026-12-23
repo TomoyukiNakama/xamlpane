@@ -90,6 +90,11 @@ namespace XamlPane.Previewer.Protocol
         /// <summary>96 × render scaling.</summary>
         public double DpiX { get; set; }
         public double DpiY { get; set; }
+        /// <summary>
+        /// 96 × the scaling the frame was rendered for; more than <see cref="DpiX"/> when the host had to render a large
+        /// window at a lower one. 0 when the host doesn't say.
+        /// </summary>
+        public double RequestedDpi { get; set; }
     }
 
     // ---------------- Outgoing ----------------

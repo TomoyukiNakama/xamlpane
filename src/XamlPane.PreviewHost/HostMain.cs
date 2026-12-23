@@ -276,7 +276,8 @@ namespace XamlPane.PreviewHost
             if (Trace) Console.WriteLine($"[xamlpane] frame {_sequence + 1} {frame.Width}x{frame.Height}");
             var message = new WireWriter(HostMessageKind.Frame)
                 .Long(++_sequence).Int(frame.Width).Int(frame.Height).Int(frame.Stride).Double(frame.Scaling).Byte(frame.Format)
-                .Bytes(frame.Pixels, 0, frame.Pixels.Length);
+                .Bytes(frame.Pixels, 0, frame.Pixels.Length)
+                .Double(frame.RequestedScaling);
             Interlocked.Exchange(ref _sending, 1);
             _lastSent = DateTime.UtcNow;
             _ = Task.Run(async () =>

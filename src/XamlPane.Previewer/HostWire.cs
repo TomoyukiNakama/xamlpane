@@ -137,6 +137,9 @@ namespace XamlPane.Previewer.Wire
         }
 
         public byte[] Bytes() => _reader.ReadBytes(_reader.ReadInt32());
+
+        /// <summary>Whether the message has more fields: ones added at the end are absent in messages of older hosts.</summary>
+        public bool HasMore => _reader.BaseStream.Position < _reader.BaseStream.Length;
     }
 
     /// <summary>Framing over a duplex stream (a named pipe). Writes are serialized; reads must come from one thread.</summary>
