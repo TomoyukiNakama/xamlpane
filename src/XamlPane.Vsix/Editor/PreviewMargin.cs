@@ -420,6 +420,7 @@ namespace XamlPane.Editor
         public IWpfTextViewMargin? CreateMargin(IWpfTextViewHost host, IWpfTextViewMargin marginContainer)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
+            if (IsDiffView(host.TextView)) return null;
             if (!DocumentFactory.TryGetTextDocument(host.TextView.TextDataModel.DocumentBuffer, out var document)) return null;
             if (!IsAvaloniaXaml(document.FilePath, host.TextView.TextBuffer)) return null;
 
@@ -436,6 +437,17 @@ namespace XamlPane.Editor
             if (!XamlPanePackage.Options.Enabled) return null;
 
             return new PreviewMarginSlot(PreviewHost.GetOrCreate(host, document.FilePath), _side, _name);
+        }
+
+        /// <summary>
+        /// A pane of a diff / compare view (Git changes, file comparison). Its editable side has the PrimaryDocument role
+        /// too, but a margin there makes it shorter than the other side, so the panes scroll out of line (issue #13).
+        /// The role names are those of DifferenceViewerRoles.
+        /// </summary>
+        internal static bool IsDiffView(ITextView view)
+        {
+            var roles = view.Roles;
+            return roles.Contains("DIFF") || roles.Contains("LEFTDIFF") || roles.Contains("RIGHTDIFF") || roles.Contains("INLINEDIFF");
         }
 
         /// <summary>*.axaml / *.paml always; *.xaml only when it uses the Avalonia namespace (old-style projects).</summary>

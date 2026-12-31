@@ -471,6 +471,7 @@ namespace XamlPane.Language
         public IWpfTextViewMargin? CreateMargin(IWpfTextViewHost host, IWpfTextViewMargin marginContainer)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
+            if (PreviewMarginProviderBase.IsDiffView(host.TextView)) return null;
             if (XamlDocumentLanguage.TryGet(host.TextView.TextDataModel.DocumentBuffer) == null) return null;
             XamlPanePackage.EnsureLoaded();
             return XamlPanePackage.Options.ShowBreadcrumb ? new BreadcrumbMargin(host.TextView) : null;
